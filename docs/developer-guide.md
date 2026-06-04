@@ -163,7 +163,9 @@ Docs-only changes usually start with `git diff --check` plus
 `zig build validate`. If they touch `tools/validate.sh`, docs anchors, fixture
 goldens, capability matrices, release notes, or provider caveats, keep the
 validation update in the same commit as the docs update so the guard and the
-surface stay reviewable together.
+surface stay reviewable together. For historical-symbol docs guard ownership,
+use `docs/historical-symbol-docs-validation-command-discoverability.md` as the
+command index.
 
 Before Flow close-out, run the close-out validation helper with a second
 privacy-safe smoke target or an explicit privacy-safe skip reason:

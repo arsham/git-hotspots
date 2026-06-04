@@ -4,7 +4,7 @@ feature:
   slug: historical-symbol-docs-validation-command-discoverability
   title: Historical-symbol docs validation command discoverability
   lane: standard
-  status: ready
+  status: done
   autonomy_default: ask
 intent:
   problem: Historical-symbol docs validation guards are proven but their command
@@ -66,7 +66,7 @@ proposal:
     materialised_at: 2026-06-04T04:06:40.804Z
   quality_plan: null
 project_feature:
-  lifecycle_state: ready
+  lifecycle_state: done
   outcome_contract_ref:
     contract_kind: feature_intent
     contract_ref: feature.intent
@@ -118,7 +118,7 @@ design:
   packets:
     - id: P1
       depends_on: []
-      status: planned
+      status: done
       title: Audit validation ownership surfaces
       goal: Inspect the current historical-symbol docs validation ownership surfaces
         and identify whether command ownership is already discoverable enough.
@@ -146,7 +146,7 @@ design:
     - id: P2
       depends_on:
         - P1
-      status: planned
+      status: done
       title: Add discoverability artifact or no-change proof
       goal: Deliver the narrow docs/validation artifact that makes command ownership
         discoverable, or record why no additional artifact is needed.
@@ -176,7 +176,7 @@ design:
     - id: P3
       depends_on:
         - P2
-      status: planned
+      status: done
       title: Validate and close proof
       goal: Run validation and leave close-out-ready evidence for the docs/validation
         discoverability slice.
@@ -246,7 +246,7 @@ links:
     - B002
 timestamps:
   created_at: 2026-06-04T04:03:25.211Z
-  updated_at: 2026-06-04T04:06:58.255Z
+  updated_at: 2026-06-04T04:31:03.026Z
 dispatch:
   status: prepared
   prepared_at: 2026-06-04T04:06:58.255Z
