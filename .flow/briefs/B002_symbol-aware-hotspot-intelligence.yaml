@@ -264,6 +264,11 @@ durable_decisions:
     workflows: connect --explain file-level evidence with historical-symbol
     attribution rows, fallback pressure, aggregate-bound caveats, and
     relationship-evidence boundaries without runtime/schema changes."
+  - "Feature 0131 is the next historical-symbol follow-up: audit output
+    interpretation consistency across table, JSON, Markdown, --explain, public
+    docs, man page, and validation anchors after the row-reading and explain
+    examples; allow only docs/validation-only fixes or a tracked no-change
+    proof."
 links:
   roadmap_item_id: null
   feature_ids:
@@ -293,4 +298,4 @@ links:
     - "0107"
 timestamps:
   created_at: 2026-05-27T19:12:06.269Z
-  updated_at: 2026-06-04T01:51:50.591Z
+  updated_at: 2026-06-04T02:20:13.943Z
