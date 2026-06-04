@@ -5,9 +5,9 @@ project:
   name: git-hotspots
 state:
   status: active
-  active_feature_id: "0131"
+  active_feature_id: null
   active_run_id: null
-  last_completed_feature_id: "0130"
+  last_completed_feature_id: "0131"
 defaults:
   autonomy: ask
   lane: standard
