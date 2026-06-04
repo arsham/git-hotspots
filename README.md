@@ -393,6 +393,14 @@ nearby code to inspect. Each layer keeps repo-relative output, local provenance,
 and caveats; none changes the file ranking or proves dependencies, calls,
 ownership, bugs, or code quality.
 
+Use `--explain` before sharing a provider-heavy report when a reader needs the
+static scoring contract first. It explains the file-level ranking evidence that
+remains primary; historical-symbol rows then add bounded revision-local hunk
+attribution or explicit file-level fallback pressure, aggregate-bound caveats
+say whether retained historical rows reached the deterministic cap, and
+relationship rows stay a separate bounded syntax prompt rather than dependency
+or call-graph truth.
+
 For a focused historical-symbol and relationship workflow, choose a narrow
 repo-relative scope or one `--inspect PATH` target first. Run
 `--symbols --historical-symbols` to inspect revision-local hunk attribution and

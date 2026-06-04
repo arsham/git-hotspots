@@ -470,6 +470,14 @@ kind or evidence basis differs, so compare `kind`, `source_endpoint`,
 
 Use the layers together as a local investigation workflow:
 
+Before adding provider evidence, run `--explain` when readers need the static
+scoring contract. It describes why file-level Git-history evidence remains the
+primary ranking basis; historical-symbol rows then add bounded revision-local
+hunk attribution or explicit file-level fallback pressure, aggregate-bound
+caveats say whether retained rows reached the deterministic cap, and
+relationship rows remain separate bounded syntax evidence, not dependency or
+call-graph truth.
+
 1. Start with file hotspots to choose a small set of files that changed often,
    recently, with churn, or with repeated co-change evidence.
 2. Add `--symbols` to see current working-tree structure for supported files.

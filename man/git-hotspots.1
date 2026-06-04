@@ -413,6 +413,15 @@ caveats, and do not change ranking, scoring, report schema, or file-level
 evidence. Relationship rows are bounded syntax context, not dependency proof or
 a complete call graph.
 .PP
+Run
+.B --explain
+first when readers need the static scoring contract before provider evidence.
+It explains why file-level Git-history evidence remains the primary ranking
+basis; historical-symbol rows then add bounded revision-local hunk attribution
+or explicit file-level fallback pressure, aggregate-bound caveats say whether
+retained rows reached the deterministic cap, and relationship rows remain
+separate bounded syntax evidence, not dependency or call-graph truth.
+.PP
 For a focused historical-symbol and relationship workflow, choose a narrow
 repo-relative scope or one
 .B --inspect PATH

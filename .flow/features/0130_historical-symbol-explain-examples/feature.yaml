@@ -4,7 +4,7 @@ feature:
   slug: historical-symbol-explain-examples
   title: Historical symbol explain examples
   lane: standard
-  status: ready
+  status: done
   autonomy_default: ask
 intent:
   problem: Users can see both --explain file-level evidence and optional
@@ -61,7 +61,7 @@ proposal:
     materialised_at: 2026-06-04T01:54:12.355Z
   quality_plan: null
 project_feature:
-  lifecycle_state: ready
+  lifecycle_state: done
   outcome_contract_ref:
     contract_kind: feature_intent
     contract_ref: feature.intent
@@ -112,7 +112,7 @@ design:
   packets:
     - id: P1
       depends_on: []
-      status: planned
+      status: done
       title: Audit explain and historical-symbol surfaces
       goal: Find current README, user guide, man page, and validation seams for
         --explain plus historical-symbol interpretation.
@@ -136,7 +136,7 @@ design:
     - id: P2
       depends_on:
         - P1
-      status: planned
+      status: done
       title: Add examples or no-change proof
       goal: Add concise public docs examples for --explain with historical-symbol
         evidence, or add a tracked no-change proof if no useful edit exists.
@@ -165,7 +165,7 @@ design:
     - id: P3
       depends_on:
         - P2
-      status: planned
+      status: done
       title: Validate docs and readiness
       goal: Prove docs/man/example guardrails, public readiness, and protected-surface
         boundaries for close-out.
@@ -215,7 +215,7 @@ links:
     - B002
 timestamps:
   created_at: 2026-06-04T01:50:14.764Z
-  updated_at: 2026-06-04T01:54:27.980Z
+  updated_at: 2026-06-04T02:11:32.468Z
 dispatch:
   status: prepared
   prepared_at: 2026-06-04T01:54:27.980Z

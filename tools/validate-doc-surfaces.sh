@@ -23,6 +23,9 @@
   grep -Fq 'TypeScript, and TSX Tree-sitter lanes' docs/user-guide.md || exit 1
   grep -Fq 'When pairing `--historical-symbols` with `--symbol-relationships`' docs/user-guide.md || exit 1
   grep -Fq 'Historical-symbol rows do not explain why churn happened' docs/user-guide.md || exit 1
+  grep -Fq 'Before adding provider evidence, run `--explain`' docs/user-guide.md || exit 1
+  grep -Fq 'file-level Git-history evidence remains the' docs/user-guide.md || exit 1
+  grep -Fq 'relationship rows remain separate bounded syntax evidence' docs/user-guide.md || exit 1
   for anchor in \
     'Historical-symbol caveat glossary' \
     'Revision-local attribution' \
@@ -142,6 +145,7 @@
   grep -Fq 'tree-sitter-rust-relations' man/git-hotspots.1 || exit 1
   grep -Fq 'Other current files preserve file evidence' man/git-hotspots.1 || exit 1
   grep -Fq 'For a focused historical-symbol and relationship workflow' man/git-hotspots.1 || exit 1
+  grep -Fq 'first when readers need the static scoring contract before provider evidence' man/git-hotspots.1 || exit 1
   grep -Fq 'historical attribution does not explain why churn happened' man/git-hotspots.1 || exit 1
   grep -Fq 'Historical-symbol caveat glossary' man/git-hotspots.1 || exit 1
   grep -Fq 'Revision-local attribution' man/git-hotspots.1 || exit 1
@@ -179,6 +183,7 @@
   grep -Fq 'Zig, Go, Python, JavaScript, Lua, Rust, TypeScript, and' README.md || exit 1
   grep -Fq 'retained ranked-file candidates in Zig' README.md || exit 1
   grep -Fq 'For a focused historical-symbol and relationship workflow' README.md || exit 1
+  grep -Fq 'Use `--explain` before sharing a provider-heavy report' README.md || exit 1
   grep -Fq 'historical attribution does not' README.md || exit 1
   grep -Fq 'relationship caveat glossary' README.md || exit 1
   grep -Fq 'caveat table covering' README.md || exit 1
