@@ -1,8 +1,5 @@
 # Agent guidance
 
-This repository is the OSS home for `git-hotspots`, a planned deterministic,
-local-first hotspot intelligence CLI.
-
 ## Project boundaries
 
 - Keep the public repository OSS/publicity-oriented.
@@ -14,17 +11,6 @@ local-first hotspot intelligence CLI.
   background upload, or remote enrichment by default.
 - Agent-ready exports may help users feed their own tools, but runtime product
   truth must remain deterministic evidence.
-
-## Implementation direction
-
-- First useful layer: file-level Git-history evidence.
-- Start with churn, change frequency, recency, co-change, size, confidence, and
-  explainable evidence.
-- Providers come later as optional enrichers. Possible providers include
-  tree-sitter, LSP, ctags, dependency data, blame/history, and test or coverage
-  data.
-- Cache is a future optimisation, not product truth. The tool should work
-  without cache.
 
 ## Public documentation
 
@@ -40,13 +26,11 @@ local-first hotspot intelligence CLI.
 
 ## Working style
 
-- Make small, reviewable changes.
-- Do not add build/package scaffolding unless the active feature asks for it.
 - For implementation features, include real-repository smoke validation once an
   executable exists; default to this repo plus one suitable sibling/local repo,
   and record privacy-safe evidence without committing absolute local paths or
   raw private report output.
-- Before Flow close-out, run `tools/flow-closeout-check.sh` with a
-  privacy-safe second smoke repo or explicit skip reason.
-- Preserve existing Flow state when present; use Flow commands for lifecycle
-  updates instead of hand-editing Flow artefacts when a command exists.
+- For future undertaking work, use Loom Plan, Shape and Deliver according to
+  the authority granted. Do not infer an active undertaking or backlog.
+- Before close-out, run `zig build validate-all -Dcloseout=true` with a
+  privacy-safe second smoke repo or an explicit skip reason.

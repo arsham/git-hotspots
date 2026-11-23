@@ -167,13 +167,13 @@ surface stay reviewable together. For historical-symbol docs guard ownership,
 use `docs/historical-symbol-docs-validation-command-discoverability.md` as the
 command index.
 
-Before Flow close-out, run the close-out validation helper with a second
-privacy-safe smoke target or an explicit privacy-safe skip reason:
+Before close-out, run the full validation with a second privacy-safe smoke
+target or an explicit privacy-safe skip reason:
 
 ```sh
-tools/flow-closeout-check.sh -Dsmoke-repo=../other-repo -Dsmoke-label=other-repo
+zig build validate-all -Dcloseout=true -Dsmoke-repo=../other-repo -Dsmoke-label=other-repo
 # or
-tools/flow-closeout-check.sh -Dsmoke-skip-reason=NoSecondLocalRepo
+zig build validate-all -Dcloseout=true -Dsmoke-skip-reason=NoSuitableSecondLocalRepo
 ```
 
 `tools/validate.sh` also owns the deterministic fixture performance budget
