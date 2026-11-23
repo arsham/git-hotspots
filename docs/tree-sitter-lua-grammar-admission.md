@@ -333,7 +333,6 @@ shows:
 
 - `git diff --check` passes;
 - `zig build validate` passes;
-- changed paths are documentation and runner-safe Flow handoff state only;
 - no `third_party/tree-sitter-lua` path was added;
 - no runtime, source, test, build, fixture, CI, CLI, report schema, scoring,
   cache, provider registry, release, package, network, telemetry, upload,

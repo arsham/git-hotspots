@@ -1,6 +1,6 @@
 # Real-repo validation evidence
 
-Feature 0010 records a narrow validation-and-demo slice for the existing
+This record describes a narrow validation-and-demo slice for the existing
 `git-hotspots` CLI. It intentionally changes no scoring, Git traversal,
 providers, cache, packaging, release, CI, network, telemetry, upload, or remote
 enrichment behaviour.
@@ -64,7 +64,8 @@ Additional checks:
 
 Usefulness/noise observations:
 
-- Excluding `.flow/` removed process-state paths from the public demo, making
+- In this historical run, excluding `.flow/` removed process-state paths from the
+  public demo, making
   the report easier to read without changing runtime behaviour.
 - `--include-prefix src/` narrowed attention to source paths and made scope
   metadata visible enough for a reviewer to see what was omitted.

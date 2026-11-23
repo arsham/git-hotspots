@@ -1,6 +1,6 @@
 # Tree-sitter TypeScript source import evidence
 
-This is the Feature 0056 execution evidence for a non-runtime TypeScript and
+This is the evidence for a non-runtime TypeScript and
 TSX grammar source import. It records public upstream source identity, a narrow
 bill of materials, license and notice handling, generated parser and scanner
 provenance, Tree-sitter core compatibility, extension admission state,

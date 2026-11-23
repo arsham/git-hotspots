@@ -1,5 +1,9 @@
 # Historical hunk-to-symbol attribution architecture
 
+This is the original design spike. Its future-tense implementation proposals
+and descriptions of current code reflect the time of the spike, not necessarily
+the present implementation. For current behaviour, see [the user guide](user-guide.md).
+
 This spike defines a future historical hunk-to-symbol attribution engine for
 `git-hotspots`. It is documentation only: it changes no CLI semantics, report
 schemas, scoring, provider execution, fixtures, cache behaviour, or runtime

@@ -1,16 +1,17 @@
 # Tree-sitter multi-language and query strategy
 
-This is a design-only strategy for future Tree-sitter language expansion and
-query support. It does not add runtime support, parser sources, grammar imports,
-build changes, provider registry work, CLI flags, report fields, scoring
-changes, cache behaviour, network access, telemetry, upload, remote enrichment,
-or background provider execution.
+This is a historical design-only strategy for Tree-sitter language expansion
+and query support. For current support and validation, use the
+[Tree-sitter map](tree-sitter.md#current-contributor-tasks). The strategy did
+not add runtime support, parser sources, grammar imports, build changes,
+provider registry work, CLI flags, report fields, scoring changes, cache
+behaviour, network access, telemetry, upload, remote enrichment, or background
+provider execution.
 
-Current runtime Tree-sitter support remains Zig-only unless later features
-implement and validate more languages. File-level Git evidence remains the
-product truth. Provider evidence is optional, additive, current-only, caveated,
-and used only to explain local evidence when explicitly requested by a future
-inspect-oriented flow.
+At the time of this strategy, runtime Tree-sitter support was Zig-only.
+The proposal kept file-level Git evidence as the basis for reports. It scoped
+provider evidence to optional, additive, current-only observations, with
+caveats, requested explicitly during inspection.
 
 ## Scope and non-goals
 
@@ -195,7 +196,9 @@ None of these states may hide or rewrite file-level Git evidence.
 
 ## Validation gates for a future language
 
-A future one-language provider feature should validate at least:
+The original proposed minimum is recorded below for context, not as the current
+command checklist. Use the [current contributor tasks](tree-sitter.md#current-contributor-tasks)
+for today's validation gate. The proposal called for:
 
 - `git diff --check`;
 - `zig build validate`;

@@ -5,7 +5,6 @@
 - Component name: tree-sitter-lua
 - Vendored path: `third_party/tree-sitter-lua/v0.5.0`
 - Import decision state: `ready`
-- Import feature: Feature 0065
 - Import date: 2026-05-26
 
 ## Upstream identity
@@ -76,7 +75,7 @@
 - Upstream license: MIT.
 - License file copied to: `third_party/tree-sitter-lua/v0.5.0/LICENSE`.
 - Notice file copied to: `third_party/tree-sitter-lua/v0.5.0/LICENSE`.
-- Notice obligations reviewed by: Feature 0065 execution review.
+- Notice obligations reviewed by: import execution review.
 - Changes from upstream license or notice text: none; upstream `LICENSE.md` is
   copied as `LICENSE` with unchanged text.
 - Other source redactions: the upstream author comment line is removed from

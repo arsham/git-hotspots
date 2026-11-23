@@ -5,7 +5,6 @@
 - Component name: tree-sitter-go
 - Vendored path: `third_party/tree-sitter-go/v0.25.0`
 - Import decision state: `ready`
-- Import feature: Feature 0036
 - Import date: 2026-05-24
 
 ## Upstream identity
@@ -67,7 +66,7 @@
 - Upstream license: MIT.
 - License file copied to: `third_party/tree-sitter-go/v0.25.0/LICENSE`.
 - Notice file copied to: `third_party/tree-sitter-go/v0.25.0/LICENSE`.
-- Notice obligations reviewed by: Feature 0036 execution review.
+- Notice obligations reviewed by: import execution review.
 - Changes from upstream license or notice text: none.
 - Other source redactions: upstream author comment lines are removed from
   `grammar.js`; no license or grammar-body text is changed.

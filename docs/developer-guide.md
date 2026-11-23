@@ -5,6 +5,20 @@ while changing documentation, help text, validation, or implementation code.
 Keep `README.md` and `CONTRIBUTING.md` concise entry points, and put deeper
 usage or contributor detail here or in `docs/user-guide.md`.
 
+For other guides and evidence records, see the [documentation index](README.md).
+
+For task-specific detail:
+
+- [Find implementation owners](#repository-structure) before changing code.
+- [Keep provider contracts aligned](#report-and-provider-boundaries) when
+  changing evidence or language lanes.
+- [Choose validation commands](#validation-ladder) before hand-off. The
+  [historical-symbol docs command index](historical-symbol-docs-validation-command-discoverability.md)
+  points to specialised documentation guards.
+- Consult the [historical fixture realism matrix](historical-symbol-fixture-realism-matrix.md)
+  or [relationship fixture realism matrix](relationship-fixture-realism-matrix.md)
+  for proof coverage, rather than treating the public summaries as proof.
+
 ## Repository structure
 
 - `src/cli.zig` owns argument parsing, user-facing validation errors, and the

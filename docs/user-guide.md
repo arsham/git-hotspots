@@ -27,6 +27,25 @@ Before sharing changes to this repository, run the local validation workflow:
 zig build validate
 ```
 
+## First run
+
+Start with the default project scope, table output, and the current checkout:
+
+```sh
+./zig-out/bin/git-hotspots --repo . --limit 10 --format table
+```
+
+Use `--explain` when you want the scoring semantics without analysing a
+repository:
+
+```sh
+./zig-out/bin/git-hotspots --explain
+```
+
+Hotspots are investigation prompts from deterministic local Git-history
+evidence. Treat a row as a place to inspect, test, document, or refactor with
+more context, not as a bug prediction or a code-quality rating.
+
 ## Local Linux dogfood package path
 
 The local packaging path is for Linux dogfood validation only. It is not a
@@ -70,25 +89,6 @@ unavailable-tool finding and keep the release archive smoke evidence. The
 default release and package commands do not contact remotes, fetch release
 metadata, upload files, publish to AUR, create tags, emit telemetry, or require
 credentials.
-
-## First run
-
-Start with the default project scope, table output, and the current checkout:
-
-```sh
-./zig-out/bin/git-hotspots --repo . --limit 10 --format table
-```
-
-Use `--explain` when you want the scoring semantics without analysing a
-repository:
-
-```sh
-./zig-out/bin/git-hotspots --explain
-```
-
-Hotspots are investigation prompts from deterministic local Git-history
-evidence. Treat a row as a place to inspect, test, document, or refactor with
-more context, not as a bug prediction or a code-quality rating.
 
 ## Common workflows
 
@@ -157,6 +157,8 @@ than a full-history run.
 
 ## Inspect and symbols
 
+### Inspect one file
+
 Use `--inspect PATH` for one exact repo-relative file within the selected scope:
 
 ```sh
@@ -166,6 +168,8 @@ Use `--inspect PATH` for one exact repo-relative file within the selected scope:
 Inspect keeps the file-level Git-history row and records the row rank in the
 full scoped evidence universe. It does not rescore, bypass scope filters, or
 combine with `--limit`.
+
+### Add current symbols
 
 Use `--symbols` when you want current working-tree symbol evidence for supported
 file types. Without `--inspect`, provider output is attached to supported files
@@ -202,6 +206,8 @@ Rust support is syntax-only for the inspected `.rs` file. It does not evaluate
 Cargo metadata, crates, module resolution, macro expansion output, cfg or
 feature selection, type checking, dependency graphs, or semantic Rust meaning.
 
+### Add current-line history
+
 Use `--symbol-line-history` when you also want current-line Git evidence for
 symbol line ranges at HEAD:
 
@@ -213,6 +219,8 @@ symbol line ranges at HEAD:
 Current-line evidence is not true symbol history, historical identity tracking,
 or semantic ownership. Shallow, partial, dirty, unsupported, symlinked, missing,
 or too-large files report caveats instead of silently expanding scope.
+
+### Attribute historical hunks
 
 Use `--historical-symbols` when you want bounded true historical hunk
 attribution for retained ranked-file candidates:
@@ -299,6 +307,8 @@ intersections as symbol evidence and count only unmatched hunks as fallback
 pressure. Whole-file fallback still applies when the provider state is
 unsupported, skipped, or failed for the relevant evidence. Both are
 investigation prompts, not proof of semantic lineage or code quality.
+
+### Explore local relationships
 
 Use `--symbol-relationships` when you want bounded local relationship evidence
 for retained ranked-file candidates:
@@ -596,6 +606,7 @@ the tool does not silently fetch more history.
 
 ## Related documents
 
+- [Documentation index](README.md) for guides and evidence records.
 - `README.md` for the project overview and alpha status.
 - `man/git-hotspots.1` for a source-controlled manual page.
 - `docs/developer-guide.md` for contributor-facing boundaries and validation.

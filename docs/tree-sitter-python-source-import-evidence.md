@@ -1,6 +1,6 @@
 # Tree-sitter Python source import evidence
 
-This is the Feature 0042 execution evidence for a non-runtime Python grammar
+This is the evidence for a non-runtime Python grammar
 source import. It records public upstream source identity, a narrow bill of
 materials, license and notice handling, generated parser and scanner
 provenance, core compatibility, source-size measurements, offline validation,
@@ -198,7 +198,7 @@ privacy-safe label `sibling-local-repo`. Committed evidence intentionally omits
 the absolute sibling path, private repository name, raw private report output,
 author identities, source snippets, remotes, and commit messages.
 
-## Feature 0042 evidence set
+## Source import evidence set
 
 - Source identity: public upstream tag `v0.25.0`, tag object
   `d326e4cad262cf681656e130960e49dfc04c03ea`, commit

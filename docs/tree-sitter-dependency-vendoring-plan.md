@@ -192,7 +192,6 @@ If any blocker remains unresolved in the next feature, keep the decision at
 
 ## Validation record for this feature
 
-This feature intentionally changes only documentation and Flow handoff state.
 It adds no vendored sources, no generated grammar sources, no build dependency,
 no parser runtime, no provider registry, no CLI/report/schema/scoring/cache
 change, no network runtime, no telemetry, no upload, no remote enrichment, and

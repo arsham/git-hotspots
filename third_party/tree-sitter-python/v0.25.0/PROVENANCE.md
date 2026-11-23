@@ -5,7 +5,6 @@
 - Component name: tree-sitter-python
 - Vendored path: `third_party/tree-sitter-python/v0.25.0`
 - Import decision state: `ready`
-- Import feature: Feature 0042
 - Import date: 2026-05-24
 
 ## Upstream identity
@@ -74,7 +73,7 @@
 - Upstream license: MIT.
 - License file copied to: `third_party/tree-sitter-python/v0.25.0/LICENSE`.
 - Notice file copied to: `third_party/tree-sitter-python/v0.25.0/LICENSE`.
-- Notice obligations reviewed by: Feature 0042 execution review.
+- Notice obligations reviewed by: import execution review.
 - Changes from upstream license or notice text: none.
 - Other source redactions: the upstream author comment line is removed from
   `grammar.js`; no license or grammar-body text is changed.

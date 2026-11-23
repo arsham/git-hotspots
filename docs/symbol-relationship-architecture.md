@@ -1,5 +1,10 @@
 # Symbol relationship architecture
 
+The opening describes the public layer; subsequent design sections also retain
+future-tense proposals and are not a promise that every proposed endpoint or
+relation is implemented. For current user-visible behaviour, see
+[the user guide](user-guide.md).
+
 This document defines the relationship-evidence layer for `git-hotspots`. The
 first public runtime surface is `--symbol-relationships`, an opt-in report layer
 that requires `--symbols` and currently exposes bounded local Tree-sitter

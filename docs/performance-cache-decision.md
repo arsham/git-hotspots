@@ -1,7 +1,11 @@
 # Performance profile and cache decision
 
-Feature 0015 records a bounded performance profile and cache decision for the
-current public alpha. It intentionally changes no runtime CLI behaviour, source
+This note records a bounded performance profile and cache decision for the
+public alpha at the time of the profile. The recommendation to implement
+streaming was subsequently realised; see
+[the streaming ingestion evidence](streaming-git-ingestion-spike.md). The
+measurements and proposed cache designs below are historical, not fresh
+performance evidence or an approved implementation plan. It intentionally changes no runtime CLI behaviour, source
 code, tests, fixtures, build configuration, validation scripts, report schemas,
 scoring, Git traversal, providers, CI, release packaging, network behaviour, or
 telemetry behaviour.
@@ -128,7 +132,7 @@ Bounded observations:
 | Label | Command shape | Elapsed | Output count | Caveat |
 | --- | --- | ---: | ---: | --- |
 | this-repo | full table, limit 10 | 0.068s | 16 lines | Small repository timing only; not a benchmark claim. |
-| this-repo | project Markdown, limit 10 | 0.074s | 267 lines | Project scope excludes workflow metadata by supported prefix rules. |
+| this-repo | project Markdown, limit 10 | 0.074s | 267 lines | Project scope excludes configured paths by supported prefix rules. |
 | `sibling-local-repo` | full table, limit 10 | 66.554s | not committed | Large local run confirms latency pressure without exposing raw output. |
 | `sibling-local-repo` | progress Markdown, limit 10 | 67.488s | 267 lines and 5 progress lines | Progress is useful but does not reduce elapsed time. |
 

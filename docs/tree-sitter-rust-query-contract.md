@@ -1,5 +1,9 @@
 # Tree-sitter Rust query contract and fixtures
 
+This record describes the original proof and its product query contract; current
+runtime status and contributor validation are in the
+[Tree-sitter map](tree-sitter.md#current-contributor-tasks).
+
 This is the Rust Tree-sitter query contract for current-only Rust symbol
 evidence. It backs the product `--inspect PATH --symbols` runtime lane for
 repo-relative `.rs` files, the product query asset, fixture corpus, and proof
@@ -129,9 +133,7 @@ syntactic name only; no file-system or crate module resolution is performed.
 | `tests/fixtures/tree_sitter_rust_query/empty.rs` | Empty source-file root symbol only. |
 | `tests/fixtures/tree_sitter_rust_query/unsupported.md` | Unsupported path containing Rust-looking Markdown that is not parsed. |
 
-All fixture paths are project-relative. No private paths, raw private reports,
-remote URLs, authors, email addresses, commit messages, or source from sibling
-repositories are recorded.
+The fixture evidence follows the shared [privacy convention](tree-sitter.md#current-contributor-tasks).
 
 ## Validation evidence
 

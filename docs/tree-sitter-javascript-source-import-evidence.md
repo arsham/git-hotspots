@@ -1,6 +1,6 @@
 # Tree-sitter JavaScript source import evidence
 
-This is the Feature 0050 execution evidence for a non-runtime JavaScript grammar
+This is the evidence for a non-runtime JavaScript grammar
 source import. It records public upstream source identity, a narrow bill of
 materials, license and notice handling, generated parser and scanner
 provenance, core compatibility, JSX admission state, source-size measurements,
@@ -268,7 +268,7 @@ privacy-safe label `sibling-local-repo`. Committed evidence intentionally omits
 the absolute sibling path, private repository name, raw private report output,
 author identities, source snippets, remotes, and commit messages.
 
-## Feature 0050 evidence set
+## Source import evidence set
 
 - Source identity: public upstream tag `v0.25.0`, tag object
   `f76aea6aa47322ea5c208c9c2e67f4a350d554f3`, commit

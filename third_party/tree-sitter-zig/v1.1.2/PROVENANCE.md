@@ -5,7 +5,6 @@
 - Component name: tree-sitter-zig
 - Vendored path: `third_party/tree-sitter-zig/v1.1.2`
 - Import decision state: `ready`
-- Import feature: Feature 0025
 - Import date: 2026-05-23
 
 ## Upstream identity
@@ -32,7 +31,7 @@
 - Upstream license: MIT.
 - License file copied to: `third_party/tree-sitter-zig/v1.1.2/LICENSE`
 - Notice file copied to: `third_party/tree-sitter-zig/v1.1.2/LICENSE`
-- Notice obligations reviewed by: Feature 0025 execution review.
+- Notice obligations reviewed by: import execution review.
 - Changes from upstream license or notice text: none.
 
 ## Measurement

@@ -95,12 +95,12 @@ vendored paths only.
 
 ## Generated-source note
 
-`third_party/tree-sitter-zig/v1.1.2/src/parser.c` is accepted in Feature 0025
+`third_party/tree-sitter-zig/v1.1.2/src/parser.c` is accepted
 as a pinned upstream generated artefact. The selected Git commit and release
 asset contain identical parser content, Git blob
 `cb09604e5dac45c2bd599e3bdc509411ea6ed2a1`, with byte size `5843608`.
 
-`third_party/tree-sitter-go/v0.25.0/src/parser.c` is accepted in Feature 0036
+`third_party/tree-sitter-go/v0.25.0/src/parser.c` is accepted
 as a pinned upstream generated artefact copied from the selected Git commit,
 Git blob `e3567a9519739c92ae776060dc8d3b4968bc465f`, with byte size
 `1572685`. No local parser generator, package-manager fetch, build path, link
@@ -108,8 +108,8 @@ path, parser runtime, provider behavior, or Go query support is added by this
 import.
 
 `third_party/tree-sitter-rust/v0.24.2/src/parser.c` and
-`third_party/tree-sitter-rust/v0.24.2/src/scanner.c` are accepted in Feature
-0071 as pinned upstream generated/scanner artefacts copied from the selected
+`third_party/tree-sitter-rust/v0.24.2/src/scanner.c` are accepted as
+pinned upstream generated/scanner artefacts copied from the selected
 Git commit, with Git blobs recorded in
 `third_party/tree-sitter-rust/v0.24.2/IMPORTED_FILES.tsv`. No local parser
 generator, package-manager fetch, build path, link path, parser runtime,
@@ -118,16 +118,16 @@ support, network behavior, telemetry, or remote enrichment is added by this
 import.
 
 `third_party/tree-sitter-python/v0.25.0/src/parser.c` and
-`third_party/tree-sitter-python/v0.25.0/src/scanner.c` are accepted in Feature
-0042 as pinned upstream generated/scanner artefacts copied from the selected
+`third_party/tree-sitter-python/v0.25.0/src/scanner.c` are accepted as
+pinned upstream generated/scanner artefacts copied from the selected
 Git commit, with Git blobs recorded in
 `third_party/tree-sitter-python/v0.25.0/IMPORTED_FILES.tsv`. No local parser
 generator, package-manager fetch, build path, link path, parser runtime,
 provider behavior, or Python query support is added by this import.
 
 `third_party/tree-sitter-javascript/v0.25.0/src/parser.c` and
-`third_party/tree-sitter-javascript/v0.25.0/src/scanner.c` are accepted in
-Feature 0050 as pinned upstream generated/scanner artefacts copied from the
+`third_party/tree-sitter-javascript/v0.25.0/src/scanner.c` are accepted as
+pinned upstream generated/scanner artefacts copied from the
 selected Git commit, with Git blobs recorded in
 `third_party/tree-sitter-javascript/v0.25.0/IMPORTED_FILES.tsv`. No local parser
 generator, package-manager fetch, build path, link path, parser runtime,
@@ -135,8 +135,8 @@ provider behavior, JavaScript query support, TypeScript support, or TSX support
 is added by this import.
 
 `third_party/tree-sitter-typescript/v0.23.2/typescript/src/parser.c` and
-`third_party/tree-sitter-typescript/v0.23.2/tsx/src/parser.c` are accepted in
-Feature 0056 as pinned upstream generated parser artefacts copied from the
+`third_party/tree-sitter-typescript/v0.23.2/tsx/src/parser.c` are accepted as
+pinned upstream generated parser artefacts copied from the
 selected Git commit. The TypeScript and TSX scanner wrappers plus shared scanner
 source are accepted as pinned upstream scanner artefacts copied from the same
 commit, with Git blobs recorded in
@@ -147,7 +147,7 @@ provider behavior, TypeScript or TSX query support, package/workspace/module or
 enrichment is added by this import.
 
 `third_party/tree-sitter-lua/v0.5.0/src/parser.c` and
-`third_party/tree-sitter-lua/v0.5.0/src/scanner.c` are accepted in Feature 0065
+`third_party/tree-sitter-lua/v0.5.0/src/scanner.c` are accepted
 as pinned upstream generated/scanner artefacts copied from the selected Git
 commit, with Git blobs recorded in
 `third_party/tree-sitter-lua/v0.5.0/IMPORTED_FILES.tsv`. No local parser

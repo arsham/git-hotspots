@@ -1,6 +1,6 @@
 # Tree-sitter Lua offline build proof
 
-This is the Feature 0066 evidence for a non-product Lua parser and scanner
+This is the evidence for a non-product Lua parser and scanner
 build proof. It compiles only repository-local vendored Tree-sitter core
 sources plus vendored `tree-sitter-lua` parser/scanner sources, parses tiny
 in-memory Lua snippets, and does not add Lua runtime provider behaviour.

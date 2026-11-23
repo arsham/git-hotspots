@@ -1,6 +1,6 @@
 # Tree-sitter source import evidence
 
-This is the Feature 0025 execution evidence for the non-runtime source import. It
+This is the evidence for the non-runtime source import. It
 records repo-relative source identity, local source-size measurements, offline
 validation, a non-product compile proof, and no-provider byte stability. It adds
 no parser runtime, provider registry, CLI/report/schema/scoring/cache change,
@@ -94,7 +94,7 @@ Observed timing evidence:
 - Execute close-out rerun after the proof step: pass, including the
   `sibling-local-repo` smoke label.
 
-Fresh validation ladder summary from the Feature 0026 repair pass:
+Fresh validation ladder summary from the build proof repair pass:
 
 | Command summary | Exit status | Privacy-safe observation |
 | --- | --- | --- |
@@ -246,7 +246,7 @@ privacy-safe label `sibling-local-repo`. Committed evidence intentionally omits
 the absolute sibling path, private repository name, raw private report output,
 author identities, source snippets, remotes, and commit messages.
 
-## Feature 0026 close-out evidence set
+## Build proof evidence set
 
 - Build proof transcript summary: `zig build tree-sitter-build-proof`, exit
   status `0`, no stdout/stderr, proof source and C inputs listed above.

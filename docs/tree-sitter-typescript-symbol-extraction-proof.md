@@ -5,7 +5,7 @@ or TSX `--symbols` output, a provider registry entry, CLI flags, report schema
 fields, scoring, cache behaviour, telemetry, network access, parser generation,
 Node/package/workspace/module-resolution analysis, `tsconfig` interpretation,
 type checking, LSP analysis, custom user queries, or symbol history.
-Feature 0060 later promoted the same bounded extraction shape to inspect-only
+Runtime support later promoted the same bounded extraction shape to inspect-only
 runtime TypeScript/TSX `--symbols` output without expanding the public schema.
 
 ## Proof targets
@@ -28,7 +28,7 @@ runtime TypeScript/TSX `--symbols` output without expanding the public schema.
 
 ## Supported subset
 
-The proofs map the Feature 0058 project-owned query captures into the existing
+The proofs map the project-owned query captures into the existing
 `provider.CurrentSymbolEvidence` shape:
 
 - program roots as `SymbolKind.module`, named by repo-relative `.ts`, `.mts`,
@@ -69,7 +69,7 @@ proof skips or caveats the construct rather than expanding the public schema.
 
 ## Runtime boundary
 
-Feature 0060 implements inspect-only TypeScript and TSX runtime `--symbols`
+Runtime support implements inspect-only TypeScript and TSX runtime `--symbols`
 output. It still adds no new public report schema fields, scoring/cache changes,
 line-history integration, package metadata handling, Node execution, workspace
 scanning, `tsconfig` analysis, type checking, LSP analysis, custom query

@@ -1,6 +1,6 @@
 # Tree-sitter Python offline build proof
 
-This is the Feature 0043 execution evidence for the non-product Python parser
+This is the evidence for the non-product Python parser
 build proof. It compiles the already-vendored Tree-sitter core and
 `tree-sitter-python` parser sources through the Zig build graph, runs a tiny
 in-memory Python parse, and stops before any Python provider runtime, query, or
@@ -69,7 +69,7 @@ normal product build and is not wired into the CLI or provider registry.
 The Python generated parser declares external scanner entry points and
 `EXTERNAL_TOKEN_COUNT 12`, so the proof compiles `src/scanner.c` alongside
 `src/parser.c`. The scanner uses only the vendored local helper headers already
-imported by Feature 0042 under `src/tree_sitter/`. No scanner source is
+imported under `src/tree_sitter/`. No scanner source is
 regenerated, fetched, or supplied by a system package.
 
 ## CI membership

@@ -1,6 +1,6 @@
 # Tree-sitter Lua source import evidence
 
-This is the Feature 0065 execution evidence for a non-runtime Lua grammar
+This is the evidence for a non-runtime Lua grammar
 source import. It records public upstream source identity, a narrow bill of
 materials, license and notice handling, generated parser and scanner
 provenance, core compatibility, `.lua` path admission evidence, source-size
@@ -215,7 +215,7 @@ privacy-safe label `sibling-local-repo`. Committed evidence intentionally omits
 the absolute sibling path, private repository name, raw private report output,
 author identities, source snippets, remotes, and commit messages.
 
-## Feature 0065 evidence set
+## Source import evidence set
 
 - Source identity: public upstream tag `v0.5.0`, lightweight tag commit
   `10fe0054734eec83049514ea2e718b2a56acd0c9`.

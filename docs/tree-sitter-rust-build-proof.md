@@ -1,6 +1,6 @@
 # Tree-sitter Rust offline build proof
 
-This is the Feature 0072 evidence for a non-product Rust parser and scanner
+This is the evidence for a non-product Rust parser and scanner
 build proof. It compiles only repository-local vendored Tree-sitter core sources
 plus vendored `tree-sitter-rust` parser/scanner sources, parses tiny in-memory
 Rust snippets, and does not add Rust runtime provider behaviour.

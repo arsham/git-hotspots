@@ -5,7 +5,6 @@
 - Component name: tree-sitter-typescript
 - Vendored path: `third_party/tree-sitter-typescript/v0.23.2`
 - Import decision state: `source-import-ready`
-- Import feature: Feature 0056
 - Import date: 2026-05-25
 - Runtime support state: TypeScript and TSX runtime support are not implemented
   by this import.
@@ -115,7 +114,7 @@ Future TypeScript/TSX runtime or query-contract work should include `.ts`,
   `third_party/tree-sitter-typescript/v0.23.2/LICENSE`.
 - Notice file copied to:
   `third_party/tree-sitter-typescript/v0.23.2/LICENSE`.
-- Notice obligations reviewed by: Feature 0056 execution review.
+- Notice obligations reviewed by: import execution review.
 - Changes from upstream license or notice text: none.
 
 ## Measurement

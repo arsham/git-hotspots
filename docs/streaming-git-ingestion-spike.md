@@ -1,6 +1,7 @@
 # Streaming Git ingestion spike
 
-This note records privacy-safe evidence for Feature 0016. It keeps runtime truth local and deterministic; it is not a benchmark claim.
+This note records privacy-safe evidence for streaming Git ingestion. Runtime
+truth remains local and deterministic; this is not a benchmark claim.
 
 ## What changed
 
@@ -11,7 +12,7 @@ This note records privacy-safe evidence for Feature 0016. It keeps runtime truth
 
 ## What was measured
 
-Fresh validation was run on this repository and on the approved local sibling repository using only the label `sibling-local-repo`.
+At the time, validation was run on this repository and on the approved local sibling repository using only the label `sibling-local-repo`. These are historical results, not current validation evidence. The recorded close-out command below omits the sibling path; for the current command shape see [real-repo validation](real-repo-validation.md#sibling-local-repository-smoke-evidence).
 
 - `zig build test`: passed.
 - `zig build validate`: passed, including fixture parity and stdout/stderr separation checks.

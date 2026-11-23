@@ -1,10 +1,13 @@
 # Tree-sitter TypeScript and TSX query contract and fixtures
 
+This record describes the original proofs; runtime status and contributor
+validation are maintained in the [Tree-sitter map](tree-sitter.md#current-contributor-tasks).
+
 This began as a non-product, test-only contract for future TypeScript and TSX
 Tree-sitter symbol providers. It added project-owned query assets, fixture
 corpora, and proof targets without exposing TypeScript or TSX symbols through
 the CLI, reports, provider registry, scoring, cache, or runtime defaults.
-Feature 0060 later reused the same query contract for inspect-only runtime
+Runtime support later reused the same query contract for inspect-only runtime
 TypeScript/TSX `--symbols` output.
 
 ## Scope and protected surfaces
@@ -126,9 +129,7 @@ or runtime behavior.
 | `tests/fixtures/tree_sitter_tsx_query/empty.tsx` | Empty TSX module symbol only. |
 | `tests/fixtures/tree_sitter_tsx_query/unsupported.ts` | Unsupported plain TypeScript path for the TSX proof. |
 
-All fixture paths are project-relative. No private paths, raw private reports,
-remote URLs, authors, email addresses, commit messages, or source from sibling
-repositories are recorded.
+The fixture evidence follows the shared [privacy convention](tree-sitter.md#current-contributor-tasks).
 
 ## Validation evidence
 

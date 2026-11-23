@@ -1,6 +1,6 @@
 # Tree-sitter JavaScript offline build proof
 
-This is the Feature 0051 evidence for a non-product JavaScript parser build
+This is the evidence for a non-product JavaScript parser build
 proof. It compiles only repository-local vendored Tree-sitter core sources plus
 vendored `tree-sitter-javascript` parser/scanner sources, parses tiny in-memory
 JavaScript and JSX snippets, and does not add JavaScript runtime provider
@@ -57,7 +57,7 @@ asserts stable parse behaviour for:
 - JSX: `const view = <main id="proof">ok</main>;` parses with root `program`,
   no parse errors, one named child, and child kind `lexical_declaration`.
 
-JSX was admitted as source evidence by Feature 0050, so this proof records JSX
+JSX was admitted as source evidence by the JavaScript source import, so this proof records JSX
 parse evidence rather than deferral. TypeScript and TSX remain unsupported and
 are not compiled or parsed.
 

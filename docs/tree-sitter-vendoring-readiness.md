@@ -1,6 +1,6 @@
 # Tree-sitter vendoring readiness gate
 
-This document is the Feature 0024 readiness artefact for a possible later
+This document is the readiness artefact for a possible later
 Tree-sitter source import. It is a gate, not a vendored-source import. It adds
 no Tree-sitter core source, no tree-sitter-zig source, no generated parser C,
 no build graph change, no parser runtime, no provider registry, no CLI or
@@ -26,12 +26,12 @@ Canonical decision states for this gate are:
 | tree-sitter-zig grammar | `conditional` | Upstream `https://github.com/tree-sitter-grammars/tree-sitter-zig`, tag `v1.1.2`, commit `b670c8df85a1568f498aa5c8cae42f51a90473c0` | The candidate is public, MIT-licensed, and pinned, but the large generated parser needs generated-source provenance and source-size review before import. |
 
 No component is `ready` in this feature. Neither component is `blocked`, because
-Feature 0023 found a plausible local-first path if the blockers below are
-resolved.
+the dependency review found a plausible local-first path if the blockers below
+are resolved.
 
 ## Known facts
 
-These facts come from the Feature 0023 dependency review and are carried forward
+These facts come from the dependency review and are carried forward
 as readiness inputs, not as import proof.
 
 ### Tree-sitter core
@@ -71,7 +71,6 @@ as readiness inputs, not as import proof.
 
 ## Chosen decisions for a later import proposal
 
-- Keep the 0024 change documentation-only.
 - Treat both components as `conditional` until a future source-import feature
   proves the blockers in this document.
 - Prefer pinned local sources over system packages or remote services.
@@ -120,7 +119,6 @@ source. The future import may refine wording, but it must preserve these fields.
 - Component name: <Tree-sitter core or tree-sitter-zig>
 - Vendored path: <repo-relative path>
 - Import decision state: <ready|conditional|blocked at import time>
-- Import feature: <feature id>
 - Import date: <YYYY-MM-DD>
 
 ## Upstream identity
@@ -304,19 +302,17 @@ The next feature should not be runtime integration. It should either:
    provenance, minimal core file selection, or source-size/build impact cannot
    be represented honestly yet.
 
-Do not move to no-go today. Feature 0023 found a plausible local-first path, but
-this gate keeps the state at `conditional` until the future feature proves
+Do not move to no-go today. The dependency review found a plausible local-first
+path, but this gate keeps the state at `conditional` until the future feature proves
 provenance, notice handling, source-size impact, offline validation, and
 no-provider stability with actual imported sources.
 
-## Validation record for Feature 0024
+## Validation criteria
 
-Feature 0024 is complete only if validation shows:
+The readiness review's validation criteria included:
 
-- this document is the only non-Flow artefact added or changed;
 - `git diff --check` passes;
 - `zig build validate` passes;
-- changed paths stay within documentation and Flow handoff state;
 - no `third_party`, source, test, fixture, tool, `build.zig`, or
   `build.zig.zon` paths change;
 - no parser source, generated C, C build/linking, parser runtime, provider

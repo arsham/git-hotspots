@@ -32,8 +32,7 @@ without creating or pushing tags, releases, package uploads, or remote metadata.
 - `zig build test`: passed.
 - `zig build validate -Dcloseout=true -Dsmoke-repo=../git-hotspots.rs
   -Dsmoke-label=sibling-rs`: passed.
-- `tools/flow-closeout-check.sh --smoke-repo ../git-hotspots.rs
-  --smoke-label sibling-rs`: passed.
+- The historical close-out check with the sibling smoke repository passed.
 
 Bounded smoke evidence from the validation summary:
 

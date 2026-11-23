@@ -1,9 +1,11 @@
 # Release tag checklist
 
-This checklist prepares a future operator decision for `v0.1.0-alpha.5`. It is
-inert documentation only: do not create tags, push tags, publish packages,
-create GitHub Releases, or announce the release until the explicit approval gate
-below is satisfied.
+This is a historical preparation checklist for `v0.1.0-alpha.5`, not a live
+release plan. The tag now exists locally, so the checklist's no-local-tag
+precondition is not met. This observation does not establish remote tag or
+publication status. Preserve the evidence and safeguards below; do not use the
+commands as an instruction to recreate, delete, push, or publish the tag.
+Any further release action requires a fresh operator decision and approval.
 
 ## Proposed tag and target
 
@@ -14,7 +16,7 @@ below is satisfied.
 - Version metadata: `src/version.zig` reports `0.1.0-alpha.5`.
 - Release notes: `CHANGELOG.md` has the `v0.1.0-alpha.5 draft` section.
 - Validation evidence: `docs/packaging-smoke-evidence.md` records the
-  2026-05-29 release-readiness validation for features 0100, 0101, and 0102.
+  2026-05-29 release-readiness and packaging smoke validation.
 
 ## Read-only checklist evidence
 
@@ -30,7 +32,7 @@ Record fresh evidence immediately before any future approval decision:
   tag on the proposed target.
 
 If `v0.1.0-alpha.5` exists locally or remotely, stop and ask the operator. Do
-not overwrite, delete, or recreate the tag inside this checklist flow. If
+not overwrite, delete, or recreate the tag while using this checklist. If
 `origin/master` changed unexpectedly since the evidence was recorded, stop with
 a status report before preparing a tag decision. If validation evidence is
 stale, route back to release validation instead of preparing a tag decision.

@@ -1,6 +1,6 @@
 # Historical-symbol output consistency audit
 
-Feature 0131 audit artifact.
+This audit records a review of historical-symbol output wording.
 
 ## Result
 
@@ -34,9 +34,6 @@ No docs/validation-only repair was needed.
 - `git diff --check`: pass
 - `zig build test`: pass
 - `zig build validate`: pass
-- `flow validate --target feature:0131`: pass
-- `flow validate --target brief:B002`: pass
-- `tools/flow-closeout-check.sh -Dsmoke-skip-reason=NoSecondLocalRepo`: pass
 
 ## Notes
 

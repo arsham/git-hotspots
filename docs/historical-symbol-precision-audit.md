@@ -84,9 +84,9 @@ does not exercise `failed`, `timed_out`, or `unavailable` historical rows. That
 is acceptable for the current fixture matrix as long as reviewers do not treat
 absence of those states as proof that they cannot occur.
 
-## Feature 0125 selected case
+## Selected fallback pressure case
 
-Feature 0125 inspects fallback hunk pressure in the checked-in historical
+The selected case inspects fallback hunk pressure in the checked-in historical
 fixture and the existing validation surfaces. The selected safe case is now
 materialised in `src/example.zig`: one parsed revision contains multiple hunks
 where the symbol-backed hunk stays attributed and the unmatched hunks collapse

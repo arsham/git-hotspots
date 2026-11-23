@@ -1,6 +1,6 @@
 # Historical-symbol docs validation command discoverability
 
-Feature 0133 audited the historical-symbol docs validation surfaces so a fresh
+This audit examined the historical-symbol docs validation surfaces so a fresh
 contributor can find the command owner for each guard without reading planning
 chat. The existing command split is usable, but the ownership map was only
 implicit across prior proof notes. This document is the small discoverability
@@ -22,6 +22,11 @@ change, or remote action is needed.
 | Fallback row count versus fallback hunk pressure | `python3 tools/validate-historical-symbol-docs.py fallback-pressure ...` | `docs/historical-symbol-fixture-realism-matrix.md`, `docs/user-guide.md`, and `fixtures/expected/historical-symbols.json` |
 | Aggregate-bound fixture truth versus synthetic exceeded-bound proof | `python3 tools/validate-historical-symbol-docs.py aggregate-bound ...` | `docs/historical-symbol-fixture-realism-matrix.md`, `docs/historical-aggregate-bound-seam-proof.md`, `src/historical_symbol_pipeline.zig`, and `fixtures/expected/historical-symbols.json` |
 | Validation ladder wiring for those docs guards | `zig build validate` through `tools/validate.sh` | Calls `tools/validate-doc-surfaces.sh` and all three `tools/validate-historical-symbol-docs.py` modes |
+
+The ellipses above stand for required positional arguments, not literal command
+arguments. For executable invocations and their current input paths, see the
+historical checks in [`tools/validate.sh`](../tools/validate.sh). Running
+`zig build validate` invokes them through that script.
 
 `tools/validate.sh` is the orchestration owner, not the semantic owner for the
 individual docs guards. It records pass/fail rungs and fallback notes while the

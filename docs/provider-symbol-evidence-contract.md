@@ -1,5 +1,9 @@
 # Provider and symbol evidence contract
 
+This is the original provider design record, not a description of the current
+CLI. Its references to future symbol execution and synthetic-only seams describe
+the design at the time. For current behaviour, see [the user guide](user-guide.md).
+
 `git-hotspots` is file-level Git-history evidence first. Providers are optional
 enrichers that may add language, dependency, test, coverage, or other context to
 existing file hotspot evidence. Provider output must never become hidden runtime

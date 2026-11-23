@@ -1,6 +1,6 @@
 # Tree-sitter Lua symbol extraction proof
 
-This is the Feature 0068 evidence for a non-product Lua current-symbol
+This is the evidence for a non-product Lua current-symbol
 extraction proof. It maps the approved project-owned Lua query captures into the
 existing `provider.CurrentSymbolEvidence` and `provider.ProviderEvidence`
 shapes inside proof targets only.

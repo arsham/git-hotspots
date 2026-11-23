@@ -1,6 +1,6 @@
 # Historical-symbol docs validation consolidation
 
-Feature 0132 audited the historical-symbol docs validation surface. The current
+An audit examined the historical-symbol docs validation surface. The current
 ownership is clear enough to maintain, so no docs/validation helper refactor was
 needed.
 
@@ -60,16 +60,14 @@ proof and does not change shipped runtime behaviour or public release assets.
 
 ## Validation evidence
 
-Fresh validation for this feature:
+Validation recorded for the audit:
 
 - `git diff --check`: pass
 - `zig build test`: pass
 - `zig build validate`: pass
-- `flow validate --target feature:0132`: pass
-- `flow validate --target brief:B002`: pass
 
 ## Notes
 
 This is a no-change proof artifact. The only tracked change is this document,
 which records the inspected surfaces, ownership split, decision, protected
-surfaces, and no-tag public readiness for reviewer and reconcile close-out.
+surfaces, and no-tag public readiness.

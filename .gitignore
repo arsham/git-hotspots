@@ -1,4 +1,5 @@
 # Local workflow state and task stores
+/docs/work/
 /docs/todos/
 /docs/todo-local/
 /.ruff_cache/

@@ -1,5 +1,9 @@
 # Historical aggregate-bound seam proof
 
+This record retains the original recommendation and the implemented proof
+below. The recommended next slice is no longer an unimplemented proposal; see
+[Implemented proof](#implemented-proof) and the current fixture matrix.
+
 ## Decision
 
 Selected branch: **feasible next implementation slice**.

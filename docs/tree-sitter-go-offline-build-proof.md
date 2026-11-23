@@ -1,6 +1,6 @@
 # Tree-sitter Go offline build proof
 
-This is the Feature 0037 execution evidence for the non-product Go parser build
+This is the evidence for the non-product Go parser build
 proof. It compiles the already-vendored Tree-sitter core and tree-sitter-go
 parser sources through the Zig build graph, runs a tiny in-memory Go parse, and
 stops before any Go provider runtime or symbol extraction behavior.

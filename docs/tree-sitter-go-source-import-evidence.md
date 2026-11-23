@@ -1,6 +1,6 @@
 # Tree-sitter Go source import evidence
 
-This is the Feature 0036 execution evidence for a non-runtime Go grammar source
+This is the evidence for a non-runtime Go grammar source
 import. It records public upstream source identity, a narrow bill of materials,
 license and notice handling, generated parser provenance, core compatibility,
 source-size measurements, offline validation, and no-provider byte stability.
@@ -176,7 +176,7 @@ privacy-safe label `sibling-local-repo`. Committed evidence intentionally omits
 the absolute sibling path, private repository name, raw private report output,
 author identities, source snippets, remotes, and commit messages.
 
-## Feature 0036 evidence set
+## Source import evidence set
 
 - Source identity: public upstream tag `v0.25.0`, tag object
   `6048bfc6e5238eaf062c2221bd934489c39fbb61`, commit

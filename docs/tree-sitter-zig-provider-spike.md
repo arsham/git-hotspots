@@ -213,7 +213,6 @@ evidence for this matrix:
 
 This feature should close out only if:
 
-- only documentation and Flow handoff metadata changed;
 - `git diff --check` passes;
 - `zig build validate` passes;
 - scans show no Tree-sitter sources, grammar sources, `build.zig.zon`, C

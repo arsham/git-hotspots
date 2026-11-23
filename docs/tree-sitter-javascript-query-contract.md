@@ -1,5 +1,8 @@
 # Tree-sitter JavaScript query contract and fixtures
 
+This record describes the original proof; runtime status and contributor
+validation are maintained in the [Tree-sitter map](tree-sitter.md#current-contributor-tasks).
+
 This is a non-product, test-only contract for a future JavaScript Tree-sitter
 symbol provider. It adds a project-owned query asset, fixture corpus, and proof
 target without exposing JavaScript symbols through the CLI, reports, provider
@@ -116,9 +119,7 @@ behavior.
 | `tests/fixtures/tree_sitter_javascript_query/empty.js` | Empty program/module symbol only. |
 | `tests/fixtures/tree_sitter_javascript_query/unsupported.tsx` | Unsupported TSX path that is not parsed. |
 
-All fixture paths are project-relative. No private paths, raw private reports,
-remote URLs, authors, email addresses, commit messages, or source from sibling
-repositories are recorded.
+The fixture evidence follows the shared [privacy convention](tree-sitter.md#current-contributor-tasks).
 
 ## Validation evidence
 

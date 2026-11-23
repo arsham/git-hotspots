@@ -1,6 +1,6 @@
 # Historical-symbol release readiness proof
 
-Feature 0128 inspected the historical-symbol release-facing surfaces for stale
+This review inspected the historical-symbol release-facing surfaces for stale
 or contradictory wording. The decision is no public wording correction is
 needed: the inspected surfaces already keep historical-symbol output framed as
 bounded local evidence, preserve fallback and aggregate-bound distinctions, and
@@ -37,7 +37,7 @@ performance claims.
 
 ## Public readiness decision
 
-No tag or release action is needed for this feature. The readiness decision is a
+No tag or release action is needed for this review. The readiness decision is a
 tracked proof artifact only; it does not create or mutate tags, releases,
 packages, remotes, network access, telemetry, or cache behaviour.
 
@@ -48,8 +48,6 @@ Fresh validation for this readiness proof passed:
 - `git diff --check`
 - `zig build test`
 - `zig build validate`
-- `tools/flow-closeout-check.sh --smoke-skip-reason "No privacy-safe second
-  local smoke repository was provided in this delegated runner context."`
 
-The close-out smoke command passed with an explicit privacy-safe skip reason
-rather than naming or probing a second local repository.
+The historical close-out check also passed with an explicit privacy-safe skip
+reason rather than naming or probing a second local repository.

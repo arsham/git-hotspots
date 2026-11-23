@@ -1,6 +1,6 @@
 # Tree-sitter TypeScript/TSX offline build proof evidence
 
-This is the Feature 0057 evidence for non-product TypeScript and TSX parser
+This is the evidence for non-product TypeScript and TSX parser
 build proofs. The proof compiles only repository-local vendored Tree-sitter core
 sources plus vendored `tree-sitter-typescript` TypeScript or TSX parser/scanner
 sources, parses tiny in-memory snippets, and does not add TypeScript or TSX

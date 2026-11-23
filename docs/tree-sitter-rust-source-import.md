@@ -1,6 +1,6 @@
 # Tree-sitter Rust source import evidence
 
-This is the Feature 0071 execution evidence for a non-runtime Rust grammar
+This is the evidence for a non-runtime Rust grammar
 source import. It records public upstream source identity, a narrow bill of
 materials, license and notice handling, generated parser and scanner
 provenance, core compatibility, `.rs` path admission evidence, source-size
@@ -226,7 +226,7 @@ privacy-safe label `sibling-local-repo`. Committed evidence intentionally omits
 the absolute sibling path, private repository name, raw private report output,
 author identities, source snippets, remotes, and commit messages.
 
-## Feature 0071 evidence set
+## Source import evidence set
 
 - Source identity: public upstream tag `v0.24.2`, lightweight tag commit
   `77a3747266f4d621d0757825e6b11edcbf991ca5`.
