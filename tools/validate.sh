@@ -1084,7 +1084,7 @@ license_version_checks() {
   grep -q 'Version 2.0' LICENSE || return 1
   grep -q 'Apache License, Version 2.0' README.md || return 1
   grep -q '0.1.0-alpha.5' README.md || return 1
-  grep -q 'Zig `0.16.0`' README.md || return 1
+  grep -q 'Zig `0.17.1`' README.md || return 1
   grep -q 'zig build validate' CONTRIBUTING.md || return 1
   grep -q 'public alpha' CONTRIBUTING.md || return 1
   [ "$("$EXE" --version)" = 'git-hotspots 0.1.0-alpha.5' ] || return 1

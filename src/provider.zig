@@ -662,13 +662,13 @@ test "current symbol evidence is current-only and has no snippet or private path
     try std.testing.expectEqualStrings("synthetic in-memory evidence", symbol.caveats[0]);
     try std.testing.expectEqualStrings("current-only", symbol.caveats[1]);
 
-    const fields = @typeInfo(CurrentSymbolEvidence).@"struct".fields;
+    const fields = @typeInfo(CurrentSymbolEvidence).@"struct".field_names;
     inline for (fields) |field| {
-        try std.testing.expect(!std.mem.eql(u8, field.name, "source"));
-        try std.testing.expect(!std.mem.eql(u8, field.name, "snippet"));
-        try std.testing.expect(!std.mem.eql(u8, field.name, "absolute_path"));
-        try std.testing.expect(!std.mem.eql(u8, field.name, "author"));
-        try std.testing.expect(!std.mem.eql(u8, field.name, "lineage"));
+        try std.testing.expect(!std.mem.eql(u8, field, "source"));
+        try std.testing.expect(!std.mem.eql(u8, field, "snippet"));
+        try std.testing.expect(!std.mem.eql(u8, field, "absolute_path"));
+        try std.testing.expect(!std.mem.eql(u8, field, "author"));
+        try std.testing.expect(!std.mem.eql(u8, field, "lineage"));
     }
 }
 

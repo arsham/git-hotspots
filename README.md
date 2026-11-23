@@ -113,7 +113,7 @@ emit telemetry.
 Prerequisites:
 
 - Git available on `PATH`;
-- Zig `0.16.0`, which is the currently validated Zig version for this alpha.
+- Zig `0.17.1`, which is the currently validated Zig version for this alpha.
 
 Build and run from a local checkout:
 

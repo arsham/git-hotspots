@@ -4,9 +4,7 @@ const tree_sitter_common = @import("tree_sitter_common.zig");
 
 pub const provider_api = provider;
 
-const c = @cImport({
-    @cInclude("tree_sitter/api.h");
-});
+const c = @import("tree_sitter_c");
 
 extern fn tree_sitter_go() *const c.TSLanguage;
 

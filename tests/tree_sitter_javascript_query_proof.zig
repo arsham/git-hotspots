@@ -1,9 +1,7 @@
 const std = @import("std");
 const provider = @import("provider");
 
-const c = @cImport({
-    @cInclude("tree_sitter/api.h");
-});
+const c = @import("tree_sitter_c");
 
 extern fn tree_sitter_javascript() *const c.TSLanguage;
 

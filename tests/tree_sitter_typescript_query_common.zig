@@ -1,9 +1,7 @@
 const std = @import("std");
 const provider = @import("provider");
 
-pub const c = @cImport({
-    @cInclude("tree_sitter/api.h");
-});
+pub const c = @import("tree_sitter_c");
 
 pub const QueryContract = struct {
     language: *const c.TSLanguage,

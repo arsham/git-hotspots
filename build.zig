@@ -1,6 +1,16 @@
 const std = @import("std");
 
+fn addTreeSitterC(b: *std.Build, module: *std.Build.Module) void {
+    const translate = b.addTranslateC(.{
+        .root_source_file = b.path("third_party/tree-sitter-core/v0.26.9/lib/include/tree_sitter/api.h"),
+        .target = module.resolved_target.?,
+        .optimize = module.optimize.?,
+    });
+    module.addImport("tree_sitter_c", translate.createModule());
+}
+
 fn addTreeSitterCore(b: *std.Build, module: *std.Build.Module) void {
+    addTreeSitterC(b, module);
     module.addIncludePath(b.path("third_party/tree-sitter-core/v0.26.9/lib/include"));
     module.addCSourceFile(.{ .file = b.path("third_party/tree-sitter-core/v0.26.9/lib/src/lib.c"), .flags = &.{} });
     module.link_libc = true;
@@ -61,12 +71,14 @@ fn addTreeSitterTsxGrammar(b: *std.Build, module: *std.Build.Module) void {
 }
 
 fn addTreeSitterPythonHeaders(b: *std.Build, module: *std.Build.Module) void {
+    addTreeSitterC(b, module);
     module.addIncludePath(b.path("third_party/tree-sitter-core/v0.26.9/lib/include"));
     module.addIncludePath(b.path("third_party/tree-sitter-python/v0.25.0/src"));
     module.link_libc = true;
 }
 
 fn addTreeSitterProviderHeaders(b: *std.Build, module: *std.Build.Module) void {
+    addTreeSitterC(b, module);
     module.addIncludePath(b.path("third_party/tree-sitter-core/v0.26.9/lib/include"));
     module.addIncludePath(b.path("third_party/tree-sitter-zig/v1.1.2/src"));
     module.addIncludePath(b.path("third_party/tree-sitter-go/v0.25.0/src"));
@@ -393,6 +405,7 @@ pub fn build(b: *std.Build) void {
         .target = target,
         .optimize = optimize,
     });
+    addTreeSitterC(b, tree_sitter_rust_provider_module);
     tree_sitter_rust_provider_module.addIncludePath(b.path("third_party/tree-sitter-core/v0.26.9/lib/include"));
     tree_sitter_rust_provider_module.addIncludePath(b.path("third_party/tree-sitter-rust/v0.24.2/src"));
     tree_sitter_rust_provider_module.link_libc = true;
@@ -672,7 +685,7 @@ pub fn build(b: *std.Build) void {
 
     const run_cmd = b.addRunArtifact(exe);
     run_cmd.stdio = .inherit;
-    if (b.args) |args| run_cmd.addArgs(args);
+    run_cmd.addPassthruArgs();
     const run_step = b.step("run", "Run git-hotspots");
     run_step.dependOn(&run_cmd.step);
 }

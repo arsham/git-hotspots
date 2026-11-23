@@ -9,7 +9,7 @@ const RelationKindCount = struct {
 
 const Summary = struct {
     emitted: usize,
-    counts: [@typeInfo(provider.RelationKind).@"enum".fields.len]RelationKindCount,
+    counts: [@typeInfo(provider.RelationKind).@"enum".field_names.len]RelationKindCount,
     count_len: usize,
     unknown: usize,
     unresolved: usize,

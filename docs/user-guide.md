@@ -10,7 +10,7 @@ public default until packages are published.
 Prerequisites:
 
 - Git on `PATH`.
-- Zig `0.16.0`.
+- Zig `0.17.1`.
 - A local Git worktree to analyse.
 
 Build from a checkout:
