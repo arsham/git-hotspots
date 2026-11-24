@@ -38,10 +38,19 @@ fn isTrueText(text: []const u8) bool {
     return std.mem.eql(u8, std.mem.trim(u8, text, "\r\n "), "true");
 }
 
-fn detectPartialClone(allocator: std.mem.Allocator, io: std.Io, repo_path: []const u8) !bool {
-    const promisor_out = try git_runner.runGitOk(allocator, io, repo_path, &.{ "config", "--get-regexp", "^remote\\..*\\.promisor$" });
-    defer allocator.free(promisor_out);
-    var lines = std.mem.splitScalar(u8, promisor_out, '\n');
+pub fn isPartialClone(allocator: std.mem.Allocator, io: std.Io, repo_path: []const u8) !bool {
+    const result = try git_runner.runGit(allocator, io, repo_path, &.{ "config", "--get-regexp", "^remote\\..*\\.promisor$" });
+    defer allocator.free(result.stdout);
+    defer allocator.free(result.stderr);
+    switch (result.term) {
+        .exited => |code| switch (code) {
+            0 => {},
+            1 => return false,
+            else => return error.GitFailed,
+        },
+        else => return error.GitFailed,
+    }
+    var lines = std.mem.splitScalar(u8, result.stdout, '\n');
     while (lines.next()) |line| {
         if (line.len == 0) continue;
         if (std.mem.lastIndexOfScalar(u8, line, ' ')) |space| {
@@ -67,6 +76,14 @@ fn writeTimedProgress(progress: ?*std.Io.Writer, phase: []const u8, started: std
 }
 
 pub fn analyze(allocator: std.mem.Allocator, io: std.Io, cfg: model.Config, progress: ?*std.Io.Writer) AnalyzeError!model.Analysis {
+    return analyzeFiles(allocator, io, cfg, progress, null);
+}
+
+pub fn analyzeForInspectLinks(allocator: std.mem.Allocator, io: std.Io, cfg: model.Config, head: []const u8) AnalyzeError!model.Analysis {
+    return analyzeFiles(allocator, io, cfg, null, head);
+}
+
+fn analyzeFiles(allocator: std.mem.Allocator, io: std.Io, cfg: model.Config, progress: ?*std.Io.Writer, replay_head: ?[]const u8) AnalyzeError!model.Analysis {
     var phase_started = std.Io.Clock.Timestamp.now(io, .awake);
     try writeProgress(progress, "checking repository");
 
@@ -88,7 +105,11 @@ pub fn analyze(allocator: std.mem.Allocator, io: std.Io, cfg: model.Config, prog
     allocator.free(head_out);
     errdefer allocator.free(head);
 
-    const head_ts_out = try git_runner.runGitOk(allocator, io, cfg.repo_path, &.{ "show", "-s", "--format=%ct", "HEAD" });
+    const head_ts_args: []const []const u8 = if (replay_head) |pin|
+        &.{ "--no-lazy-fetch", "show", "-s", "--format=%ct", pin }
+    else
+        &.{ "show", "-s", "--format=%ct", "HEAD" };
+    const head_ts_out = try git_runner.runGitOk(allocator, io, cfg.repo_path, head_ts_args);
     const head_ts = try std.fmt.parseInt(i64, trimNewline(head_ts_out), 10);
     allocator.free(head_ts_out);
 
@@ -96,16 +117,19 @@ pub fn analyze(allocator: std.mem.Allocator, io: std.Io, cfg: model.Config, prog
     const is_shallow = isTrueText(shallow_out);
     allocator.free(shallow_out);
 
-    const is_partial = detectPartialClone(allocator, io, cfg.repo_path) catch false;
+    const is_partial = isPartialClone(allocator, io, cfg.repo_path) catch false;
 
-    const dirty_out = try git_runner.runGitOk(allocator, io, cfg.repo_path, &.{ "status", "--porcelain" });
-    const dirty = std.mem.trim(u8, dirty_out, "\r\n ").len != 0;
-    allocator.free(dirty_out);
+    const dirty = if (replay_head == null) blk: {
+        const dirty_out = try git_runner.runGitOk(allocator, io, cfg.repo_path, &.{ "status", "--porcelain" });
+        defer allocator.free(dirty_out);
+        break :blk std.mem.trim(u8, dirty_out, "\r\n ").len != 0;
+    } else false;
 
     var range_owned: ?[]u8 = null;
     var log_args = std.array_list.Managed([]const u8).init(allocator);
     defer log_args.deinit();
     try log_args.appendSlice(&.{ "log", "--format=%H%x09%ct", "--numstat", "--find-renames=40%" });
+    if (replay_head != null) try log_args.appendSlice(&.{ "--no-ext-diff", "--no-textconv", "--no-color", "--diff-merges=off" });
     if (cfg.since) |since| {
         const check = git_runner.runGit(allocator, io, cfg.repo_path, &.{ "rev-parse", "--verify", since }) catch return error.InvalidSince;
         defer allocator.free(check.stdout);
@@ -114,9 +138,9 @@ pub fn analyze(allocator: std.mem.Allocator, io: std.Io, cfg: model.Config, prog
             .exited => |code| if (code != 0) return error.InvalidSince,
             else => return error.InvalidSince,
         }
-        range_owned = try std.fmt.allocPrint(allocator, "{s}..HEAD", .{since});
+        range_owned = try std.fmt.allocPrint(allocator, "{s}..{s}", .{ since, replay_head orelse "HEAD" });
         try log_args.append(range_owned.?);
-    }
+    } else if (replay_head) |pin| try log_args.append(pin);
     errdefer if (range_owned) |r| allocator.free(r);
 
     try writeTimedProgress(progress, "repository-check", phase_started, io);
@@ -162,7 +186,7 @@ pub fn analyze(allocator: std.mem.Allocator, io: std.Io, cfg: model.Config, prog
 
     var parser = git_log.LogParser.init(allocator, &map, &commit_paths, &outside_include_paths, &outside_include_change_count, &excluded_paths, &excluded_change_count, cfg.include_prefixes, cfg.exclude_prefixes, &aliases);
     defer parser.deinit();
-    try git_log.streamGitLog(allocator, io, cfg.repo_path, log_args.items, &parser);
+    try git_log.streamGitLog(allocator, io, cfg.repo_path, log_args.items, &parser, replay_head != null);
     commit_count = parser.commit_count;
 
     if (commit_count == 0) return error.EmptyRepository;

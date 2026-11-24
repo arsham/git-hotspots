@@ -152,11 +152,13 @@ pub fn streamGitLog(
     io: std.Io,
     repo: []const u8,
     args: []const []const u8,
-    parser: *LogParser,
+    parser: anytype,
+    local_only: bool,
 ) !void {
     var argv = std.array_list.Managed([]const u8).init(allocator);
     defer argv.deinit();
     try argv.append("git");
+    if (local_only) try argv.append("--no-lazy-fetch");
     try argv.append("-c");
     try argv.append("core.quotePath=false");
     try argv.append("-C");
@@ -191,12 +193,11 @@ pub fn streamGitLog(
         try parser.feed(remaining);
         stdout_reader.toss(remaining.len);
     }
-    try parser.finish();
     try multi_reader.checkAnyError();
 
     const term = try child.wait(io);
     switch (term) {
-        .exited => |code| if (code == 0) return,
+        .exited => |code| if (code == 0) return parser.finish(),
         else => {},
     }
     return error.GitFailed;

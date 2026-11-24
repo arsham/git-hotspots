@@ -14,7 +14,7 @@ git-hotspots \- deterministic local Git-history hotspot prompts
 .B -h
 .SH DESCRIPTION
 .B git-hotspots
-analyses a local Git worktree and emits deterministic file-level hotspot
+analyses a local Git worktree and emits deterministic file or module hotspot
 investigation prompts. Hotspots are prompts from local Git-history evidence, not
 bug predictions, developer rankings, maintainer judgement, productivity
 analytics, or objective code-quality scores.
@@ -27,13 +27,44 @@ fetches, pushes, uploads source, contacts remotes, or emits telemetry.
 Local Git worktree to analyse. The default is the current directory.
 .TP
 .BI --limit " N"
-Maximum ranked files to emit. The default is 10.
+Maximum ranked rows to emit. The default is 10. Module counts are aggregated
+before this display limit.
 .TP
 .BI --format " table|json|markdown"
 Report format. The default is table.
 .TP
 .BI --since " REV"
 Analyse commits after REV through HEAD.
+.TP
+.B --modules
+Rank saved modules by distinct observed commits, then by name.
+.TP
+.BI --module " NAME"
+Rank contributing historical paths in NAME by distinct contributing commits,
+then by path. Supply the name returned by
+.BR --modules .
+Both module modes read
+.B .git-hotspots.json
+from the selected repository root each time. The file maps names to non-empty
+lists of repo-relative directories, for example {"Core":["src","lib"]}.
+Duplicate and nested directory assignments are invalid. Unmapped activity is
+reported separately. Ordinary file reports ignore this mapping.
+.IP
+Module modes honour history and path filters, and support table and JSON, not
+Markdown. Do not combine them with each other, inspect or symbol flags.
+Git rename removals are attributed to the source and additions to the
+destination. Use an available inspect path with
+.B --inspect
+and the same scope and range to see the file's whole observed history, not
+just its contribution. An absent link is not a missing contribution.
+.IP
+The module JSON fields
+.B rows[].name
+and
+.B rows[].inspect_path
+identify the next drill-down; a null inspect path is not actionable. Check
+history limitations before drawing conclusions. Empty results exit 0,
+settings or local evidence failures exit 1, and CLI misuse exits 2.
 .TP
 .BI --scope " all|project"
 Select the evidence universe. The alpha default is

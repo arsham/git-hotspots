@@ -10,7 +10,10 @@ pub fn scopePresetName(scope: ScopePreset) []const u8 {
     return @tagName(scope);
 }
 
+pub const ModuleMode = union(enum) { list, detail: []const u8 };
+
 pub const Config = struct {
+    modules: ?ModuleMode = null,
     repo_path: []const u8,
     limit: usize = 10,
     symbol_limit: ?usize = null,

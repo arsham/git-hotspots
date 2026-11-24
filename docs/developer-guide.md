@@ -25,7 +25,11 @@ For task-specific detail:
   terminal `--help` text.
 - `src/app.zig` owns orchestration from parsed config to analysis, optional
   provider enrichment, and report rendering.
-- `src/git.zig` is the public local Git-analysis facade.
+- `src/git.zig` is the public local file-history analysis facade.
+- `src/modules.zig` owns `--modules` and `--module NAME`: settings validation,
+  historical-path tallies, inspect-link checks and both module report formats.
+  It shares the bounded Git streaming transport in `src/git_log.zig`, not the
+  ordinary file rank or its rename-text parser for module counting.
 - `src/git_history.zig`, `src/git_log.zig`, `src/git_path.zig`, and related
   modules own deterministic Git-history collection and path handling.
 - `src/scoring.zig` owns deterministic ranking and confidence rules.
@@ -166,6 +170,29 @@ zig build pre-commit
 zig build test
 zig build validate
 ```
+
+To run just the saved-module Git oracle and drill-down checks after a build:
+
+```sh
+scratch=$(mktemp -d)
+python3 tests/module-investigation.py zig-out/bin/git-hotspots "$scratch"
+```
+
+The test generates pinned commits, checks line deltas with Git, compares table
+and JSON evidence, drills via returned identifiers and covers a shallow clone.
+Set `MODULE_BASELINE_EXE` to a baseline executable to compare the pinned
+fixture's ordinary file JSON byte-for-byte with and without saved settings.
+To provide a separate fixture for a help-only investigation, run
+`sh tests/fixtures/module-repo.sh PATH` with a new destination directory.
+
+Module counts use `git log --numstat -z` with explicit rename endpoints.
+Merge commits appear in the history walk, but no per-parent merge diffs are
+counted, matching the ordinary default evidence. A detail report uses Git raw
+status to detect scope breaks or observed path reuse. It replays the existing
+file resolver on the same pinned history using local Git only, and publishes
+an inspect argument only where the raw lineage and the legacy row agree.
+The module tally never consumes those legacy rows. Both passes enforce local
+history bounds; the details disclose when the module scan was truncated.
 
 Use `zig build validate-all` before publishing, pushing a validation-sensitive
 change, or changing CI. It is intentionally heavier than `validate`: it runs the

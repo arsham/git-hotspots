@@ -652,6 +652,9 @@ explain_output_checks() {
   grep -q -- '--explain' "$help_out" || return 1
   grep -q -- '--version' "$help_out" || return 1
   grep -q -- '--inspect PATH' "$help_out" || return 1
+  grep -q -- '--modules ' "$help_out" || return 1
+  grep -q -- '--module NAME' "$help_out" || return 1
+  grep -Fq -- '.git-hotspots.json' "$help_out" || return 1
   grep -q -- '--scope VALUE' "$help_out" || return 1
   grep -q -- 'project (default) or all' "$help_out" || return 1
   grep -q -- '--progress' "$help_out" || return 1
@@ -983,6 +986,12 @@ PY
 
 docs_manual_checks() {
   [ -f tools/validate-doc-surfaces.sh ] || return 1
+  grep -Fq 'docs/user-guide.md#investigate-saved-modules' README.md || return 1
+  grep -Fxq '## Investigate saved modules' docs/user-guide.md || return 1
+  for module_doc in docs/user-guide.md man/git-hotspots.1; do
+    grep -Fq 'rows[].inspect_path' "$module_doc" || return 1
+  done
+  grep -Fq 'tests/module-investigation.py' docs/developer-guide.md || return 1
   sh tools/validate-doc-surfaces.sh
 }
 
@@ -2473,6 +2482,8 @@ if runtime_dependency_scan; then
 else
   fail_rung "runtime dependency scan" "forbidden runtime dependency command detected or python3 unavailable"
 fi
+
+run_quiet "saved module Git oracle and drill-down" python3 tests/module-investigation.py "$EXE" "$ARTIFACT_DIR"
 
 printf 'validate: RUN deterministic fixture JSON and Markdown\n'
 if fixture_json_checks; then

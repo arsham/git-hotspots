@@ -227,8 +227,8 @@ zig build
 
 Supported options are `--repo`, `--limit`, `--format table|json|markdown`,
 `--since`, `--scope all|project`, repeatable `--include-prefix`, repeatable
-`--exclude-prefix`, `--inspect`, `--symbols`, `--symbol-line-history`,
-`--historical-symbols`, `--symbol-relationships`, `--progress`, `--explain`,
+`--exclude-prefix`, `--modules`, `--module`, `--inspect`, `--symbols`,
+`--symbol-line-history`, `--historical-symbols`, `--symbol-relationships`, `--progress`, `--explain`,
 `--version`, and `--help`.
 Invalid CLI combinations exit 2 with concise stderr diagnostics that name the
 failed flag and, when deterministic, show a valid next command shape. For
@@ -257,6 +257,24 @@ bounded counts for paths and changes omitted by include or exclude filters.
 Markdown output is a deterministic stdout report with run summary, scope,
 caveats, ranked hotspots, and per-result evidence. `--version` is standalone
 and prints the alpha version without requiring a Git repository.
+
+**Investigate saved modules.**
+
+Create `.git-hotspots.json` at the repository root, for example
+`{"Core":["src","lib"],"Docs":["docs"]}`. Directory assignments cannot
+repeat or overlap. Then run:
+
+```sh
+./zig-out/bin/git-hotspots --repo . --modules --limit 5
+./zig-out/bin/git-hotspots --repo . --module Core --limit 5
+```
+
+The first command counts distinct commits per module; the second ranks paths
+as recorded in those commits. A move can contribute to both modules. Unmapped
+activity is reported separately, and ordinary file ranking ignores the mapping.
+Follow an available inspect path with `--inspect`, using the same scope and
+range, to see the file's whole observed history. Use `--format json` for the
+[scriptable drill-down](docs/user-guide.md#investigate-saved-modules).
 
 `--symbols` is opt-in. Without `--inspect`, it adds current working-tree
 Tree-sitter syntax evidence for supported files among the retained ranked

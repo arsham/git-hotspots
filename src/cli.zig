@@ -12,7 +12,7 @@ pub const usage =
     \\
     \\Repository and output:
     \\  --repo PATH       Local Git worktree to analyse (default: .)
-    \\  --limit N         Maximum ranked files to emit (default: 10)
+    \\  --limit N         Maximum ranked rows to emit (default: 10)
     \\  --format FORMAT   table, json, or markdown (default: table)
     \\  --since REV       Analyse commits after REV through HEAD
     \\  --progress        Write opt-in coarse analysis progress to stderr
@@ -29,6 +29,15 @@ pub const usage =
     \\  --exclude-prefix PATH
     \\                    Repeatable repo-relative literal Git path prefix to exclude
     \\                    before scoring; use / separators, not globs
+    \\
+    \\Saved module investigation (.git-hotspots.json at the repository root):
+    \\  --modules         Rank modules by distinct observed commits
+    \\  --module NAME     Rank contributing historical paths in a named module
+    \\                    Save e.g. {"Core":["src","lib"],"Docs":["docs"]}.
+    \\                    Use --limit to bound either ranking; unmapped is separate.
+    \\                    Use the returned inspect path with --inspect and the same
+    \\                    scope/range for the file's whole observed history.
+    \\                    Module reports support table and json.
     \\
     \\Inspect and provider evidence:
     \\  --inspect PATH    Exact repo-relative file drilldown; selects one file after
@@ -70,6 +79,8 @@ pub const usage =
     \\
     \\Examples:
     \\  git-hotspots --repo . --limit 10 --format table
+    \\  git-hotspots --repo . --modules --limit 5
+    \\  git-hotspots --repo . --module Core --limit 5 --format json
     \\  git-hotspots --repo . --scope project --since HEAD~500 --progress --format markdown
     \\  git-hotspots --repo . --limit 5 --symbols --format markdown
     \\  git-hotspots --repo . --limit 5 --symbols --historical-symbols --format markdown
@@ -140,6 +151,8 @@ pub const CliError = error{
     MissingIncludePrefixValue,
     MissingExcludePrefixValue,
     MissingInspectValue,
+    MissingModuleValue,
+    InvalidModuleCombination,
     UnknownOption,
     UnexpectedArgument,
     InvalidIncludePrefix,
@@ -228,7 +241,19 @@ pub fn parseArgs(allocator: std.mem.Allocator, args: []const [:0]const u8) CliEr
             if (cfg.symbol_limit.? == 0) return error.InvalidSymbolLimit;
             continue;
         }
-        if (std.mem.eql(u8, arg, "--repo")) {
+        if (std.mem.eql(u8, arg, "--modules") or std.mem.eql(u8, arg, "--module")) {
+            analysis_flag_seen = true;
+            if (explain_requested) return error.InvalidExplainCombination;
+            if (version_requested) return error.InvalidVersionCombination;
+            if (cfg.modules != null) return error.InvalidModuleCombination;
+            if (std.mem.eql(u8, arg, "--modules")) {
+                cfg.modules = .list;
+            } else {
+                i += 1;
+                if (i >= args.len or args[i].len == 0 or std.mem.startsWith(u8, args[i], "--")) return error.MissingModuleValue;
+                cfg.modules = .{ .detail = args[i] };
+            }
+        } else if (std.mem.eql(u8, arg, "--repo")) {
             analysis_flag_seen = true;
             if (explain_requested) return error.InvalidExplainCombination;
             if (version_requested) return error.InvalidVersionCombination;
@@ -311,6 +336,9 @@ pub fn parseArgs(allocator: std.mem.Allocator, args: []const [:0]const u8) CliEr
         return .version;
     }
     if (cfg.limit == 0) return error.InvalidLimit;
+    if (cfg.modules != null and (cfg.inspect_path != null or cfg.symbols or cfg.symbol_limit != null or
+        cfg.symbol_line_history or cfg.historical_symbols or cfg.symbol_relationships or cfg.format == .markdown))
+        return error.InvalidModuleCombination;
     if (cfg.inspect_path != null and limit_seen) return error.InvalidInspectLimitCombination;
     if (cfg.symbol_line_history and !cfg.symbols) return error.InvalidSymbolLineHistoryCombination;
     if (cfg.historical_symbols and !cfg.symbols) return error.InvalidHistoricalSymbolsCombination;
@@ -330,7 +358,7 @@ pub fn freeConfig(allocator: std.mem.Allocator, cfg: model.Config) void {
     if (cfg.exclude_prefixes.len > 0) allocator.free(cfg.exclude_prefixes);
 }
 
-fn normalizeInspectPath(allocator: std.mem.Allocator, raw: []const u8) PrefixError![]const u8 {
+pub fn normalizeInspectPath(allocator: std.mem.Allocator, raw: []const u8) PrefixError![]const u8 {
     var path = raw;
     while (std.mem.startsWith(u8, path, "./")) path = path[2..];
     if (path.len == 0) return error.InvalidPrefix;

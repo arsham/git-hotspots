@@ -2,6 +2,7 @@ const std = @import("std");
 const cli = @import("cli.zig");
 const model = @import("model.zig");
 const git = @import("git.zig");
+const modules = @import("modules.zig");
 const historical_symbol_pipeline = @import("historical_symbol_pipeline.zig");
 const relation_aggregation = @import("relation_aggregation.zig");
 const report = @import("report.zig");
@@ -26,6 +27,8 @@ pub fn run(allocator: std.mem.Allocator, io: std.Io, args: []const [:0]const u8,
             error.MissingIncludePrefixValue => try stderr.print("error: --include-prefix requires a repo-relative path prefix; use git-hotspots --include-prefix PATH\n", .{}),
             error.MissingExcludePrefixValue => try stderr.print("error: --exclude-prefix requires a repo-relative path prefix; use git-hotspots --exclude-prefix PATH\n", .{}),
             error.MissingInspectValue => try stderr.print("error: --inspect requires an exact repo-relative Git path; use git-hotspots --inspect PATH\n", .{}),
+            error.MissingModuleValue => try stderr.writeAll("error: --module requires a saved module name; use --modules to list active names\n"),
+            error.InvalidModuleCombination => try stderr.writeAll("error: use either --modules or --module NAME with table or json, without --inspect or symbol options\n"),
             error.UnknownOption => try stderr.print("error: unknown option; run git-hotspots --help for supported options\n", .{}),
             error.UnexpectedArgument => try stderr.print("error: unexpected positional argument; use named options such as git-hotspots --repo PATH\n", .{}),
             error.InvalidIncludePrefix => try stderr.print("error: --include-prefix must be a non-empty repo-relative path prefix without absolute roots, '..' segments, or control characters\n", .{}),
@@ -63,6 +66,27 @@ pub fn run(allocator: std.mem.Allocator, io: std.Io, args: []const [:0]const u8,
 
     const progress_started = Io.Clock.Timestamp.now(io, .awake);
     const progress = if (cfg.progress) stderr else null;
+
+    if (cfg.modules != null) {
+        modules.run(allocator, io, cfg, stdout, progress) catch |err| {
+            switch (err) {
+                error.ModuleSettingsMissing => try stderr.writeAll("error: create .git-hotspots.json at the repository root; see --help for its shape\n"),
+                error.InvalidModuleSettings => try stderr.writeAll("error: invalid .git-hotspots.json; use unique module names and non-empty lists of repo-relative directories\n"),
+                error.OverlappingModuleSettings => try stderr.writeAll("error: overlapping directories in .git-hotspots.json; remove duplicate or nested assignments\n"),
+                error.ModuleSettingsTooLarge => try stderr.writeAll("error: .git-hotspots.json exceeds the 1 MiB settings limit\n"),
+                error.ModuleSettingsUnreadable => try stderr.writeAll("error: cannot read .git-hotspots.json at the repository root; check file permissions\n"),
+                error.UnknownModule => try stderr.writeAll("error: module name not in .git-hotspots.json; use --modules to list active names\n"),
+                error.NotGitRepository, error.BareRepository => try stderr.writeAll("error: --repo must point to a local non-bare Git worktree\n"),
+                error.EmptyRepository => try stderr.writeAll("error: repository has no commits to analyse\n"),
+                error.InvalidSince => try stderr.writeAll("error: --since must name an existing revision\n"),
+                error.GitFailed => try stderr.writeAll("error: Git could not provide local module history; no report was emitted and missing objects were not fetched\n"),
+                else => try stderr.print("error: module analysis failed: {s}\n", .{@errorName(err)}),
+            }
+            try stderr.flush();
+            std.process.exit(1);
+        };
+        return;
+    }
 
     var analysis = git.analyze(allocator, io, cfg, progress) catch |err| {
         switch (err) {

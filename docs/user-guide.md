@@ -155,6 +155,86 @@ Excludes win over includes.
 Bounded scopes are exploratory views for a question. They are not more correct
 than a full-history run.
 
+## Investigate saved modules
+
+Save a mapping in `.git-hotspots.json` at the repository root, even when
+`--repo` points to a subdirectory of that repository:
+
+```json
+{"Core": ["src", "lib"], "Docs": ["docs"]}
+```
+
+Use unique, non-empty names that do not start with `-`, and non-empty arrays
+of repo-relative directory names with `/` separators. A trailing `/` is
+optional. Absolute paths, empty, `.` and `..` components, control characters,
+backslashes and colons are invalid. A directory can appear only once; nested
+assignments are invalid even within the same module. Historical directories
+need not exist in the working tree. The mapping is read afresh on each module
+invocation and ignored by ordinary file reports. `{}` is a valid empty mapping.
+
+```sh
+./zig-out/bin/git-hotspots --repo . --modules --limit 5
+./zig-out/bin/git-hotspots --repo . --module Core --limit 5
+```
+
+`--modules` lists modules with observed activity, ordered by distinct commits
+and then by name. `--module NAME` lists historical contributing paths in that
+module, ordered by distinct contributing commits and then by path. A commit
+that touches two files in one module counts once there. A Git-detected rename
+counts for both endpoints if in scope, with deletions assigned to the source
+and additions to the destination. The mapping and path filters apply to the
+paths recorded in each commit. Commit frequencies are not additive across
+paths or modules. Unmapped activity is always separate, not a ranked module.
+
+Copy an available inspect path to `--inspect` with the same repository,
+`--since` and scope filters, without `--limit`. It shows the file's whole
+observed history in that selection, not its module contribution. A link may
+be unavailable when the old and new paths cross a scope boundary, a path was
+reused, the file resolver is ambiguous, or evidence is incomplete. The
+historical contribution remains visible. These counts are investigation
+prompts, not explanations for why a file or module changed.
+
+Module reports support table (default) and JSON. Keep `--limit`, `--since`,
+`--scope`, prefix filters and `--progress` if useful; do not combine module
+modes with one another, `--inspect`, Markdown, or symbol options. The module
+scan requires Git support for `--no-lazy-fetch`. It does not fetch missing
+objects. A shallow boundary can appear as additions in Git's observed diff;
+those lines are not evidence that the file was first created there.
+
+### Script a module drill-down
+
+1. Run `git-hotspots --repo PATH --modules --limit 1 --format json`. Check
+   the exit status, then take the first `rows[].name` if `rows` is not empty.
+2. With the same repository, range and scope, run `--module NAME --limit 1
+   --format json` using that name as one argument. The first `rows[].name` is
+   the historical path, and `rows[].inspect_path` is the exact argument to
+   pass to `--inspect` if non-null. Pass arguments directly, not through shell
+   interpolation.
+3. For a non-null link, use `--inspect PATH --format json` with the same
+   selection and no `--limit`. Read the file report's `results[0].path` and
+   `results[0].change_count`, not the module contribution's counters.
+
+Module JSON has `schema_version: "1"` and `mode` (`modules` or `module`). In
+module detail, `module` and `directories` identify the selected mapping;
+otherwise these are null and `rows[].directories` identifies each listed
+module's directories. Row `name` is a string, or for a Git path that is not
+UTF-8, an array of path bytes (with no inspect link). `rows[].counts` and
+`unmapped` contain `commit_count`, `additions`, `deletions`, `binary_count`
+(path endpoints without line counts), and up to three commit samples in
+`evidence`. Each sample has a full `commit` ID and line deltas (`additions`
+and `deletions`, both null if no text line counts), plus `binary_count`.
+`limit` and `total_rows` distinguish display truncation from the counted
+scope. `history` gives the selected `head`, `range` (null for all reachable),
+and observed `commit_count`; `scope` gives `selected_scope` and effective
+`include_prefixes` and `exclude_prefixes`.
+
+Successful reports exit 0, including empty `rows`. Check `history.is_shallow`,
+`history.is_partial`, `history.is_bounded` and `caveats` before treating a
+result as representative. The human report discloses the same limits. Exit 1
+means settings, selection or local Git evidence failed; stdout has no report.
+Exit 2 means invalid CLI arguments. Diagnostics and optional progress go to
+stderr. Do not treat a failed command or incomplete history as zero activity.
+
 ## Inspect and symbols
 
 ### Inspect one file
