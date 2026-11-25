@@ -32,6 +32,11 @@ package() {
   install -Dm644 "${release_dir}/LICENSE" "${pkgdir}/usr/share/licenses/${pkgname}/LICENSE"
   install -Dm644 "${release_dir}/README.md" "${pkgdir}/usr/share/doc/git-hotspots/README.md"
   install -Dm644 "${release_dir}/man/git-hotspots.1" "${pkgdir}/usr/share/man/man1/git-hotspots.1"
+  local schema
+  for schema in common user project; do
+    install -Dm644 "${release_dir}/share/git-hotspots/schemas/${schema}.schema.json" \
+      "${pkgdir}/usr/share/git-hotspots/schemas/${schema}.schema.json"
+  done
 
   install -Dm644 "${release_dir}/THIRD_PARTY_NOTICES.md" "${pkgdir}/usr/share/licenses/${pkgname}/THIRD_PARTY_NOTICES.md"
 }

@@ -9,10 +9,11 @@ const report = @import("report.zig");
 const provider_selection = @import("provider_selection.zig");
 const explain = @import("explain.zig");
 const version = @import("version.zig");
+const settings = @import("settings.zig");
 const Io = std.Io;
 
-pub fn run(allocator: std.mem.Allocator, io: std.Io, args: []const [:0]const u8, stdout: *Io.Writer, stderr: *Io.Writer) !void {
-    const mode = cli.parseArgs(allocator, args) catch |err| {
+pub fn run(allocator: std.mem.Allocator, io: std.Io, env: std.process.Environ.Map, args: []const [:0]const u8, stdout: *Io.Writer, stderr: *Io.Writer) !void {
+    const mode = cli.parseForSettings(allocator, args) catch |err| {
         switch (err) {
             error.HelpRequested => {
                 try stdout.writeAll(cli.usage);
@@ -51,7 +52,7 @@ pub fn run(allocator: std.mem.Allocator, io: std.Io, args: []const [:0]const u8,
         std.process.exit(2);
     };
 
-    const cfg = switch (mode) {
+    var cfg = switch (mode) {
         .explain => {
             try stdout.writeAll(explain.text);
             return;
@@ -64,18 +65,35 @@ pub fn run(allocator: std.mem.Allocator, io: std.Io, args: []const [:0]const u8,
     };
     defer cli.freeConfig(allocator, cfg);
 
+    var settings_arena = std.heap.ArenaAllocator.init(allocator);
+    defer settings_arena.deinit();
+    const mapping = settings.resolve(settings_arena.allocator(), allocator, io, env, &cfg, stderr) catch |err| {
+        switch (err) {
+            error.InvalidSettings => {},
+            error.NotGitRepository => try stderr.writeAll("error: --repo must point to a local non-bare Git worktree\n"),
+            error.BareRepository => if (cfg.modules != null) {
+                try stderr.writeAll("error: --repo must point to a local non-bare Git worktree\n");
+            } else {
+                try stderr.writeAll("error: bare repositories are not supported by this alpha; use a worktree\n");
+            },
+            else => return err,
+        }
+        try stderr.flush();
+        std.process.exit(1);
+    };
+
     const progress_started = Io.Clock.Timestamp.now(io, .awake);
     const progress = if (cfg.progress) stderr else null;
 
     if (cfg.modules != null) {
-        modules.run(allocator, io, cfg, stdout, progress) catch |err| {
+        modules.run(allocator, io, cfg, mapping, stdout, progress) catch |err| {
             switch (err) {
-                error.ModuleSettingsMissing => try stderr.writeAll("error: create .git-hotspots.json at the repository root; see --help for its shape\n"),
+                error.ModuleSettingsMissing => try stderr.writeAll("error: add modules to .config/git-hotspots.json at the repository root; see --help for its shape (legacy .git-hotspots.json is also supported)\n"),
                 error.InvalidModuleSettings => try stderr.writeAll("error: invalid .git-hotspots.json; use unique module names and non-empty lists of repo-relative directories\n"),
                 error.OverlappingModuleSettings => try stderr.writeAll("error: overlapping directories in .git-hotspots.json; remove duplicate or nested assignments\n"),
                 error.ModuleSettingsTooLarge => try stderr.writeAll("error: .git-hotspots.json exceeds the 1 MiB settings limit\n"),
                 error.ModuleSettingsUnreadable => try stderr.writeAll("error: cannot read .git-hotspots.json at the repository root; check file permissions\n"),
-                error.UnknownModule => try stderr.writeAll("error: module name not in .git-hotspots.json; use --modules to list active names\n"),
+                error.UnknownModule => try stderr.writeAll("error: module name not in the active mapping; use --modules to list active names\n"),
                 error.NotGitRepository, error.BareRepository => try stderr.writeAll("error: --repo must point to a local non-bare Git worktree\n"),
                 error.EmptyRepository => try stderr.writeAll("error: repository has no commits to analyse\n"),
                 error.InvalidSince => try stderr.writeAll("error: --since must name an existing revision\n"),

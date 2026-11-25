@@ -65,7 +65,7 @@ const Row = struct {
     inspect_path: ?[]const u8 = null,
 };
 
-const Mapping = struct {
+pub const Mapping = struct {
     modules: []Module,
     directory_index: std.StringHashMap(usize),
 
@@ -95,6 +95,11 @@ fn load(a: std.mem.Allocator, io: std.Io, root: []const u8) !Mapping {
         error.OutOfMemory => return err,
         else => return error.InvalidModuleSettings,
     };
+    return validateMapping(a, value);
+}
+
+// Allocations and strings in the result live as long as the supplied arena and value.
+pub fn validateMapping(a: std.mem.Allocator, value: std.json.Value) !Mapping {
     if (value != .object) return error.InvalidModuleSettings;
     var mapping: Mapping = .{ .modules = try a.alloc(Module, value.object.count()), .directory_index = .init(a) };
     for (value.object.keys(), value.object.values(), mapping.modules, 0..) |name, entry, *module, index| {
@@ -119,6 +124,34 @@ fn load(a: std.mem.Allocator, io: std.Io, root: []const u8) !Mapping {
         if (mapping.membership(dir.*) != null) return error.OverlappingModuleSettings;
     }
     return mapping;
+}
+
+test "mapping validation accepts empty and normal mappings" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const empty = try std.json.parseFromSliceLeaky(std.json.Value, a, "{}", .{});
+    const empty_mapping = try validateMapping(a, empty);
+    try std.testing.expectEqual(@as(usize, 0), empty_mapping.modules.len);
+
+    const value = try std.json.parseFromSliceLeaky(std.json.Value, a, "{\"Core\":[\"src/\",\"lib\"]}", .{});
+    const mapping = try validateMapping(a, value);
+    try std.testing.expectEqual(@as(?usize, 0), mapping.membership("src/main.zig"));
+    try std.testing.expectEqual(@as(?usize, null), mapping.membership("src-other/main.zig"));
+}
+
+test "mapping validation rejects invalid and overlapping directories" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    for ([_][]const u8{ "[]", "{\"Core\":[]}", "{\"-Core\":[\"src\"]}", "{\"Core\":[\"../src\"]}" }) |text| {
+        const value = try std.json.parseFromSliceLeaky(std.json.Value, a, text, .{});
+        try std.testing.expectError(error.InvalidModuleSettings, validateMapping(a, value));
+    }
+    for ([_][]const u8{ "{\"Core\":[\"src\",\"src/\"]}", "{\"Core\":[\"src\"],\"Other\":[\"src/nested\"]}" }) |text| {
+        const value = try std.json.parseFromSliceLeaky(std.json.Value, a, text, .{});
+        try std.testing.expectError(error.OverlappingModuleSettings, validateMapping(a, value));
+    }
 }
 
 fn stringLess(_: void, left: []const u8, right: []const u8) bool {
@@ -375,18 +408,20 @@ const Output = struct {
     caveats: []const []const u8,
 };
 
-pub fn run(gpa: std.mem.Allocator, io: std.Io, cfg: model.Config, writer: *std.Io.Writer, progress: ?*std.Io.Writer) !void {
+pub fn run(gpa: std.mem.Allocator, io: std.Io, cfg: model.Config, project_mapping: ?Mapping, writer: *std.Io.Writer, progress: ?*std.Io.Writer) !void {
     var arena = std.heap.ArenaAllocator.init(gpa);
     defer arena.deinit();
     const a = arena.allocator();
-    const bare = git_runner.runGitOk(a, io, cfg.repo_path, &.{ "rev-parse", "--is-bare-repository" }) catch |err| switch (err) {
-        error.GitFailed => return error.NotGitRepository,
-        else => return err,
+    const root = if (cfg.resolved_root) |resolved| resolved else root: {
+        const bare = git_runner.runGitOk(a, io, cfg.repo_path, &.{ "rev-parse", "--is-bare-repository" }) catch |err| switch (err) {
+            error.GitFailed => return error.NotGitRepository,
+            else => return err,
+        };
+        if (eql(u8, bare, "true\n")) return error.BareRepository;
+        const root_out = try git_runner.runGitOk(a, io, cfg.repo_path, &.{ "rev-parse", "--show-toplevel" });
+        break :root std.mem.trimEnd(u8, root_out, "\n");
     };
-    if (eql(u8, bare, "true\n")) return error.BareRepository;
-    const root_out = try git_runner.runGitOk(a, io, cfg.repo_path, &.{ "rev-parse", "--show-toplevel" });
-    const root = std.mem.trimEnd(u8, root_out, "\n");
-    const mapping = try load(a, io, root);
+    const mapping = if (project_mapping) |mapping| mapping else try load(a, io, root);
     const modules = mapping.modules;
     const selected: ?usize = switch (cfg.modules.?) {
         .list => null,

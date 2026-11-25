@@ -60,6 +60,10 @@ FALLBACKS=$(mktemp "$TMPDIR_VALIDATE/git-hotspots-validate-fallbacks.XXXXXX")
 SMOKES=$(mktemp "$TMPDIR_VALIDATE/git-hotspots-validate-smokes.XXXXXX")
 ARTIFACT_DIR=$(mktemp -d "$TMPDIR_VALIDATE/git-hotspots-validate.XXXXXX")
 trap 'rm -f "$SUMMARY" "$FALLBACKS" "$SMOKES"; rm -rf "$ARTIFACT_DIR"' EXIT INT HUP TERM
+HOME=$ARTIFACT_DIR/home
+XDG_CONFIG_HOME=$HOME/config
+export HOME XDG_CONFIG_HOME
+unset GIT_HOTSPOTS_LIMIT GIT_HOTSPOTS_EXCLUDE_PREFIX
 
 FAILURES=0
 
@@ -665,6 +669,11 @@ explain_output_checks() {
   grep -q -- '--symbol-relationships' "$help_out" || return 1
   grep -q -- '--symbol-limit N' "$help_out" || return 1
   grep -q -- '-h, --help' "$help_out" || return 1
+  grep -Fq -- 'GIT_HOTSPOTS_LIMIT' "$help_out" || return 1
+  grep -Fq -- 'GIT_HOTSPOTS_EXCLUDE_PREFIX' "$help_out" || return 1
+  grep -Fq -- 'modules: project only' "$help_out" || return 1
+  grep -Fq -- 'Project file: {"modules":{"Core":["src","lib"]}}' "$help_out" || return 1
+  grep -Fq -- 'the bare mapping' "$help_out" || return 1
   grep -q -- 'Examples:' "$help_out" || return 1
   grep -q -- 'Local-first/no-telemetry boundaries:' "$help_out" || return 1
   grep -q -- 'Hotspots are investigation prompts' "$help_out" || return 1
@@ -987,6 +996,10 @@ PY
 
 docs_manual_checks() {
   [ -f tools/validate-doc-surfaces.sh ] || return 1
+  python3 tools/check-settings-facts.py || return 1
+  grep -Fq 'saved-settings-and-offline-editor-support' README.md || return 1
+  grep -Fq 'project.schema.json' docs/user-guide.md || return 1
+  grep -Fq 'user.schema.json' docs/user-guide.md || return 1
   grep -Fq 'docs/user-guide.md#investigate-saved-modules' README.md || return 1
   grep -Fxq '## Investigate saved modules' docs/user-guide.md || return 1
   for module_doc in docs/user-guide.md man/git-hotspots.1; do
@@ -1074,6 +1087,12 @@ packaging_surface_checks() {
   grep -Fq 'local Linux host required' tools/release-linux.sh || return 1
   grep -Fq 'ReleaseSafe' tools/release-linux.sh || return 1
   grep -Fq 'LICENSE' tools/release-linux.sh || return 1
+  for schema in common user project; do
+    [ -f "schemas/$schema.schema.json" ] || return 1
+  done
+  grep -Fq 'share/git-hotspots/schemas/' build.zig || return 1
+  grep -Fq 'share/git-hotspots/schemas/' tools/release-linux.sh || return 1
+  grep -Fq 'share/git-hotspots/schemas/' packaging/aur/git-hotspots-bin/PKGBUILD || return 1
   [ -f THIRD_PARTY_NOTICES.md ] || return 1
   [ -x tools/package-arch.sh ] || return 1
   grep -Fq 'pkgname=git-hotspots-bin' packaging/aur/git-hotspots-bin/PKGBUILD || return 1
@@ -1916,10 +1935,12 @@ PY2
   grep -q -- '--since must name' "$ARTIFACT_DIR/progress-invalid-since.err" || return 1
   "$EXE" --repo fixtures/shallow --format json > "$SHALLOW_JSON" || return 1
   "$EXE" --repo fixtures/partial --format json > "$PARTIAL_JSON" || return 1
-  "$EXE" --repo . --format json > "$SELF_JSON" || return 1
-  "$EXE" --repo . --format markdown > "$SELF_MARKDOWN" || return 1
-  "$EXE" --repo . --exclude-prefix .flow/ --limit 10 --format json > "$SELF_SCOPED_JSON" || return 1
-  "$EXE" --repo . --exclude-prefix .flow/ --limit 10 --format markdown > "$SELF_SCOPED_MARKDOWN" || return 1
+  # Use the same committed history without reading untracked personal project settings.
+  git clone --quiet --no-hardlinks -- "$ROOT" "$ARTIFACT_DIR/self-repo" || return 1
+  "$EXE" --repo "$ARTIFACT_DIR/self-repo" --format json > "$SELF_JSON" || return 1
+  "$EXE" --repo "$ARTIFACT_DIR/self-repo" --format markdown > "$SELF_MARKDOWN" || return 1
+  "$EXE" --repo "$ARTIFACT_DIR/self-repo" --exclude-prefix .flow/ --limit 10 --format json > "$SELF_SCOPED_JSON" || return 1
+  "$EXE" --repo "$ARTIFACT_DIR/self-repo" --exclude-prefix .flow/ --limit 10 --format markdown > "$SELF_SCOPED_MARKDOWN" || return 1
   summary=$(json_count_summary "$SELF_SCOPED_JSON") || return 1
   printf 'this-repo scoped-flow %s\n' "$summary" >> "$SMOKES"
 }

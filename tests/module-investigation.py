@@ -11,11 +11,15 @@ SCRATCH = Path(sys.argv[2]).resolve()
 REPO = SCRATCH / "module-pinned"
 GENERATOR = Path(__file__).resolve().parent / "fixtures" / "module-repo.sh"
 ENV = {
-    **os.environ, "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": "/dev/null",
+    **os.environ, "HOME": str(SCRATCH / "home"),
+    "XDG_CONFIG_HOME": str(SCRATCH / "home" / "config"),
+    "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": "/dev/null",
     "LC_ALL": "C", "GIT_AUTHOR_NAME": "Fixture", "GIT_AUTHOR_EMAIL": "fixture@example.invalid",
     "GIT_COMMITTER_NAME": "Fixture", "GIT_COMMITTER_EMAIL": "fixture@example.invalid",
     "GIT_AUTHOR_DATE": "2024-01-07T00:00:00Z", "GIT_COMMITTER_DATE": "2024-01-07T00:00:00Z",
 }
+ENV.pop("GIT_HOTSPOTS_LIMIT", None)
+ENV.pop("GIT_HOTSPOTS_EXCLUDE_PREFIX", None)
 INITIAL = "e24489fcf85acee04f084d8e176152b00120a2db"
 SHARED = "ffaf5dc572eed3092533ac44859fbf02ca2630ec"
 MOVE = "6467f71ecc64fa13f87fd27f0d3690051cd26bc9"
@@ -215,7 +219,7 @@ settings.unlink()
 assert invoke("--format", "json") == with_mapping
 if baseline := os.environ.get("MODULE_BASELINE_EXE"):
     assert invoke("--format", "json", exe=Path(baseline).resolve()) == with_mapping
-invoke("--modules", "--format", "json", status=1, error="create .git-hotspots.json")
+invoke("--modules", "--format", "json", status=1, error="add modules to .config/git-hotspots.json")
 settings.write_bytes(original)
 if baseline:
     assert invoke("--format", "json", exe=Path(baseline).resolve()) == with_mapping

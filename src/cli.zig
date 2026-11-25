@@ -1,5 +1,6 @@
 const std = @import("std");
 const model = @import("model.zig");
+const facts = @import("settings_facts.zig");
 
 pub const usage =
     \\git-hotspots: deterministic local Git-history hotspot prompts
@@ -30,10 +31,20 @@ pub const usage =
     \\                    Repeatable repo-relative literal Git path prefix to exclude
     \\                    before scoring; use / separators, not globs
     \\
-    \\Saved module investigation (.git-hotspots.json at the repository root):
+    \\Saved settings (user config, then project config, environment, CLI):
+    \\  limit: positive integer, default 10; GIT_HOTSPOTS_LIMIT
+    \\  exclude-prefix: array of literal prefixes, default []; GIT_HOTSPOTS_EXCLUDE_PREFIX
+    \\  modules: project only; $schema: inert string metadata in either file
+    \\  Project .config/git-hotspots.json overrides user git-hotspots/config.json.
+    \\  Lists replace earlier lists; scope presets still apply. Inspect ignores a
+    \\  saved limit. See the user guide for paths, precedence and editor schemas.
+    \\
+    \\Saved module investigation (project modules or legacy .git-hotspots.json):
     \\  --modules         Rank modules by distinct observed commits
     \\  --module NAME     Rank contributing historical paths in a named module
-    \\                    Save e.g. {"Core":["src","lib"],"Docs":["docs"]}.
+    \\                    Project file: {"modules":{"Core":["src","lib"]}}.
+    \\                    If modules is absent, legacy .git-hotspots.json contains
+    \\                    the bare mapping, e.g. {"Core":["src","lib"]}.
     \\                    Use --limit to bound either ranking; unmapped is separate.
     \\                    Use the returned inspect path with --inspect and the same
     \\                    scope/range for the file's whole observed history.
@@ -169,6 +180,14 @@ pub const CliError = error{
 } || std.mem.Allocator.Error;
 
 pub fn parseArgs(allocator: std.mem.Allocator, args: []const [:0]const u8) CliError!CliMode {
+    return parse(allocator, args, true);
+}
+
+pub fn parseForSettings(allocator: std.mem.Allocator, args: []const [:0]const u8) CliError!CliMode {
+    return parse(allocator, args, false);
+}
+
+fn parse(allocator: std.mem.Allocator, args: []const [:0]const u8, preset: bool) CliError!CliMode {
     var cfg = model.Config{ .repo_path = try allocator.dupe(u8, ".") };
     errdefer freeConfig(allocator, cfg);
 
@@ -262,7 +281,7 @@ pub fn parseArgs(allocator: std.mem.Allocator, args: []const [:0]const u8) CliEr
             const v = args[i];
             allocator.free(cfg.repo_path);
             cfg.repo_path = try allocator.dupe(u8, v);
-        } else if (std.mem.eql(u8, arg, "--limit")) {
+        } else if (std.mem.eql(u8, arg, "--" ++ facts.limit.name)) {
             analysis_flag_seen = true;
             if (explain_requested) return error.InvalidExplainCombination;
             if (version_requested) return error.InvalidVersionCombination;
@@ -270,6 +289,7 @@ pub fn parseArgs(allocator: std.mem.Allocator, args: []const [:0]const u8) CliEr
             if (i >= args.len) return error.MissingLimitValue;
             const v = args[i];
             limit_seen = true;
+            cfg.cli_limit_seen = true;
             cfg.limit = std.fmt.parseInt(usize, v, 10) catch return error.InvalidLimit;
         } else if (std.mem.eql(u8, arg, "--format")) {
             analysis_flag_seen = true;
@@ -305,12 +325,13 @@ pub fn parseArgs(allocator: std.mem.Allocator, args: []const [:0]const u8) CliEr
             i += 1;
             if (i >= args.len) return error.MissingIncludePrefixValue;
             try appendIncludePrefix(allocator, &cfg, args[i]);
-        } else if (std.mem.eql(u8, arg, "--exclude-prefix")) {
+        } else if (std.mem.eql(u8, arg, "--" ++ facts.exclude.name)) {
             analysis_flag_seen = true;
             if (explain_requested) return error.InvalidExplainCombination;
             if (version_requested) return error.InvalidVersionCombination;
             i += 1;
             if (i >= args.len) return error.MissingExcludePrefixValue;
+            cfg.cli_exclude_seen = true;
             try appendExcludePrefix(allocator, &cfg, args[i]);
         } else if (std.mem.eql(u8, arg, "--inspect")) {
             analysis_flag_seen = true;
@@ -344,7 +365,7 @@ pub fn parseArgs(allocator: std.mem.Allocator, args: []const [:0]const u8) CliEr
     if (cfg.historical_symbols and !cfg.symbols) return error.InvalidHistoricalSymbolsCombination;
     if (cfg.symbol_relationships and !cfg.symbols) return error.InvalidSymbolRelationshipsCombination;
     if (cfg.symbol_limit != null and !cfg.symbols) return error.InvalidSymbolLimitCombination;
-    try applyScopePreset(allocator, &cfg);
+    if (preset) try applyScopePreset(allocator, &cfg);
     return .{ .analyze = cfg };
 }
 
@@ -407,7 +428,7 @@ fn appendIncludePrefix(allocator: std.mem.Allocator, cfg: *model.Config, raw: []
     cfg.include_prefixes = expanded;
 }
 
-fn appendExcludePrefix(allocator: std.mem.Allocator, cfg: *model.Config, raw: []const u8) CliError!void {
+pub fn appendExcludePrefix(allocator: std.mem.Allocator, cfg: *model.Config, raw: []const u8) CliError!void {
     const normalized = normalizePrefix(allocator, raw) catch |err| switch (err) {
         error.InvalidPrefix => return error.InvalidExcludePrefix,
         error.OutOfMemory => return error.OutOfMemory,
@@ -421,7 +442,7 @@ fn appendExcludePrefix(allocator: std.mem.Allocator, cfg: *model.Config, raw: []
     cfg.exclude_prefixes = expanded;
 }
 
-fn applyScopePreset(allocator: std.mem.Allocator, cfg: *model.Config) CliError!void {
+pub fn applyScopePreset(allocator: std.mem.Allocator, cfg: *model.Config) CliError!void {
     switch (cfg.scope) {
         .all => {},
         .project => try applyProjectScopePreset(allocator, cfg),
@@ -464,7 +485,7 @@ fn containsString(haystack: []const []const u8, needle: []const u8) bool {
 
 const PrefixError = error{InvalidPrefix} || std.mem.Allocator.Error;
 
-fn normalizePrefix(allocator: std.mem.Allocator, raw: []const u8) PrefixError![]const u8 {
+pub fn normalizePrefix(allocator: std.mem.Allocator, raw: []const u8) PrefixError![]const u8 {
     var prefix = raw;
     while (std.mem.startsWith(u8, prefix, "./")) prefix = prefix[2..];
     if (prefix.len == 0) return error.InvalidPrefix;

@@ -87,17 +87,19 @@ fn analyzeFiles(allocator: std.mem.Allocator, io: std.Io, cfg: model.Config, pro
     var phase_started = std.Io.Clock.Timestamp.now(io, .awake);
     try writeProgress(progress, "checking repository");
 
-    const bare_out = git_runner.runGitOk(allocator, io, cfg.repo_path, &.{ "rev-parse", "--is-bare-repository" }) catch return error.NotGitRepository;
-    defer allocator.free(bare_out);
-    if (isTrueText(bare_out)) return error.BareRepository;
+    const repo_root = if (cfg.resolved_root) |root| try allocator.dupe(u8, root) else root: {
+        const bare_out = git_runner.runGitOk(allocator, io, cfg.repo_path, &.{ "rev-parse", "--is-bare-repository" }) catch return error.NotGitRepository;
+        defer allocator.free(bare_out);
+        if (isTrueText(bare_out)) return error.BareRepository;
 
-    const inside_out = git_runner.runGitOk(allocator, io, cfg.repo_path, &.{ "rev-parse", "--is-inside-work-tree" }) catch return error.NotGitRepository;
-    defer allocator.free(inside_out);
-    if (!isTrueText(inside_out)) return error.NotGitRepository;
+        const inside_out = git_runner.runGitOk(allocator, io, cfg.repo_path, &.{ "rev-parse", "--is-inside-work-tree" }) catch return error.NotGitRepository;
+        defer allocator.free(inside_out);
+        if (!isTrueText(inside_out)) return error.NotGitRepository;
 
-    const root_out = try git_runner.runGitOk(allocator, io, cfg.repo_path, &.{ "rev-parse", "--show-toplevel" });
-    const repo_root = try dupTrim(allocator, root_out);
-    allocator.free(root_out);
+        const root_out = try git_runner.runGitOk(allocator, io, cfg.repo_path, &.{ "rev-parse", "--show-toplevel" });
+        defer allocator.free(root_out);
+        break :root try dupTrim(allocator, root_out);
+    };
     errdefer allocator.free(repo_root);
 
     const head_out = git_runner.runGitOk(allocator, io, cfg.repo_path, &.{ "rev-parse", "HEAD" }) catch return error.EmptyRepository;

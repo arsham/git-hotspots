@@ -85,6 +85,10 @@ sh tools/setup-fixtures.sh
 PROJECT_EXCLUDE_ARGS="--exclude-prefix .flow/ --exclude-prefix .zig-cache/ --exclude-prefix zig-out/ --exclude-prefix target/ --exclude-prefix node_modules/ --exclude-prefix dist/ --exclude-prefix build/ --exclude-prefix coverage/"
 
 tmp_dir=$(mktemp -d)
+HOME=$tmp_dir/home
+XDG_CONFIG_HOME=$HOME/config
+export HOME XDG_CONFIG_HOME
+unset GIT_HOTSPOTS_LIMIT GIT_HOTSPOTS_EXCLUDE_PREFIX
 export TMP_DIR=$tmp_dir
 cleanup_tmp_dir() {
   rm -rf "$tmp_dir"
@@ -102,6 +106,11 @@ grep -q -- "--inspect PATH" "$tmp_dir/git-hotspots-help.txt"
 grep -q -- '--modules ' "$tmp_dir/git-hotspots-help.txt"
 grep -q -- '--module NAME' "$tmp_dir/git-hotspots-help.txt"
 grep -Fq -- '.git-hotspots.json' "$tmp_dir/git-hotspots-help.txt"
+grep -Fq -- 'GIT_HOTSPOTS_LIMIT' "$tmp_dir/git-hotspots-help.txt"
+grep -Fq -- 'GIT_HOTSPOTS_EXCLUDE_PREFIX' "$tmp_dir/git-hotspots-help.txt"
+grep -Fq -- 'modules: project only' "$tmp_dir/git-hotspots-help.txt"
+grep -Fq -- 'Project file: {"modules":{"Core":["src","lib"]}}' "$tmp_dir/git-hotspots-help.txt"
+grep -Fq -- 'the bare mapping' "$tmp_dir/git-hotspots-help.txt"
 python3 tests/module-investigation.py "$EXE_ABS" "$tmp_dir"
 grep -q -- "--scope VALUE" "$tmp_dir/git-hotspots-help.txt"
 grep -q -- "project (default) or all" "$tmp_dir/git-hotspots-help.txt"

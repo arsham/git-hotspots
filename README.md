@@ -128,8 +128,9 @@ zig build
 Replace `<repo-url>` with the repository URL you intend to use. To try a local
 build ahead of an installed package, run `zig build -p "$HOME/.local"` and put
 `$HOME/.local/bin` first on `PATH`. The local binary can be removed manually
-without changing the package. The build also installs the man page under the
-prefix; shell command lookup behaviour after removal varies.
+without changing the package. The build also installs the man page and offline
+configuration schemas under the prefix; shell command lookup behaviour after
+removal varies.
 
 ## Local Linux dogfood packaging
 
@@ -154,6 +155,14 @@ publish to AUR, fetch remote release metadata, create tags, emit telemetry, or
 require credentials. GitHub Releases, AUR publication, signing, official
 checksums, multi-platform builds, and hosted release automation remain future
 work.
+
+## Saved investigations
+
+Optional user and project JSON settings remember a result `limit`, literal
+`exclude-prefix` filters and project module mappings. Environment and explicit
+CLI options override saved values. No files are created or rewritten. Use
+`--help` for the quick reference and the [user guide](docs/user-guide.md#saved-settings-and-offline-editor-support)
+for precedence, module migration and local editor schema associations.
 
 ## Documentation
 
@@ -230,7 +239,7 @@ Git-history evidence universe with no built-in project excludes. Include and
 exclude prefixes are literal repo-relative Git path prefixes using `/`
 separators; they are applied before hotspot scoring and co-change evidence,
 with excludes winning over includes. They are not globs, pathspecs, gitignore
-rules, regexes, or project configuration. `--inspect PATH` performs an exact
+rules or regexes. `--inspect PATH` performs an exact
 file drilldown within the selected scope, returning only that file's existing
 hotspot row plus its rank in the full scoped evidence universe. If an old path
 was accepted as an in-scope Git rename alias, `--inspect` may resolve that alias
@@ -246,9 +255,11 @@ and prints the alpha version without requiring a Git repository.
 
 **Investigate saved modules.**
 
-Create `.git-hotspots.json` at the repository root, for example
-`{"Core":["src","lib"],"Docs":["docs"]}`. Directory assignments cannot
-repeat or overlap. Then run:
+Save `{"modules":{"Core":["src","lib"],"Docs":["docs"]}}` in
+`.config/git-hotspots.json` at the repository root. Directory assignments
+cannot repeat or overlap. If `modules` is absent, module commands use the
+legacy root `.git-hotspots.json` mapping instead. If neither exists, the
+command suggests adding `modules` to the project file. Then run:
 
 ```sh
 ./zig-out/bin/git-hotspots --repo . --modules --limit 5
@@ -257,7 +268,8 @@ repeat or overlap. Then run:
 
 The first command counts distinct commits per module; the second ranks paths
 as recorded in those commits. A move can contribute to both modules. Unmapped
-activity is reported separately, and ordinary file ranking ignores the mapping.
+activity is reported separately. Ordinary file ranking does not use the mapping,
+but validates a present project mapping.
 Follow an available inspect path with `--inspect`, using the same scope and
 range, to see the file's whole observed history. Use `--format json` for the
 [scriptable drill-down](docs/user-guide.md#investigate-saved-modules).

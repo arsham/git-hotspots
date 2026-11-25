@@ -1,0 +1,12 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "user.schema.json",
+  "title": "git-hotspots user settings",
+  "type": "object",
+  "properties": {
+    "$schema": {"$ref": "common.schema.json#/$defs/$schema"},
+    "limit": {"$ref": "common.schema.json#/$defs/limit"},
+    "exclude-prefix": {"$ref": "common.schema.json#/$defs/exclude-prefix"}
+  },
+  "additionalProperties": false
+}

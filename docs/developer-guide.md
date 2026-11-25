@@ -24,7 +24,11 @@ For task-specific detail:
 - `src/cli.zig` owns argument parsing, user-facing validation errors, and the
   terminal `--help` text.
 - `src/app.zig` owns orchestration from parsed config to analysis, optional
-  provider enrichment, and report rendering.
+  provider enrichment, and report rendering. `src/settings.zig` resolves and
+  validates saved settings; `src/settings_facts.zig` owns v1 setting facts.
+  `tools/check-settings-facts.py` checks those facts against schemas, help and
+  the manual. Settings integration compares schema path constraints with
+  executable validation on accepted and rejected values.
 - `src/git.zig` is the public local file-history analysis facade.
 - `src/modules.zig` owns `--modules` and `--module NAME`: settings validation,
   historical-path tallies, inspect-link checks and both module report formats.
@@ -50,8 +54,8 @@ For task-specific detail:
 - `tools/validate.sh` owns the broader local validation ladder and privacy-safe
   evidence summary.
 - `tools/release-linux.sh` owns the native Linux dogfood release archive. It
-  builds a release-mode binary and stages redistributable notices under ignored
-  `dist/` output.
+  builds a release-mode binary and stages redistributable notices and offline
+  settings schemas under ignored `dist/` output.
 - `packaging/aur/git-hotspots-bin/` owns the unpublished local Arch dogfood
   package setup that consumes the generated release archive.
 - `docs/user-guide.md` and `docs/developer-guide.md` may cover unpublished
@@ -168,6 +172,7 @@ hand-off:
 zig fmt --check build.zig src tests
 zig build pre-commit
 zig build test
+python3 tools/check-settings-facts.py
 zig build validate
 ```
 
@@ -180,6 +185,8 @@ python3 tests/module-investigation.py zig-out/bin/git-hotspots "$scratch"
 
 The test generates pinned commits, checks line deltas with Git, compares table
 and JSON evidence, drills via returned identifiers and covers a shallow clone.
+The validation smoke uses a disposable local clone of this repository's
+committed history so untracked project settings do not affect the gate.
 Set `MODULE_BASELINE_EXE` to a baseline executable to compare the pinned
 fixture's ordinary file JSON byte-for-byte with and without saved settings.
 To provide a separate fixture for a help-only investigation, run

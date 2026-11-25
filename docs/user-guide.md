@@ -134,22 +134,83 @@ Excludes win over includes.
 Bounded scopes are exploratory views for a question. They are not more correct
 than a full-history run.
 
+## Saved settings and offline editor support
+
+The optional user file is `git-hotspots/config.json` under an absolute
+`XDG_CONFIG_HOME`. If that variable is unset, empty or relative, the file is
+under `$HOME/.config` when `HOME` is absolute; otherwise there is no user file.
+The project file is `.config/git-hotspots.json` at the target worktree root,
+even when `--repo` names a subdirectory. Missing files are normal; the command
+never creates or rewrites settings.
+
+Sources apply in order: defaults, user file, project file, environment and CLI.
+Every loaded source is validated, even if a later source overrides it. `limit`
+is a positive integer (default 10); `exclude-prefix` is an array of literal
+repo-relative prefixes (default `[]`). `GIT_HOTSPOTS_LIMIT` is a positive
+integer and `GIT_HOTSPOTS_EXCLUDE_PREFIX` is a JSON array. Empty environment
+values are invalid. The winning array replaces the earlier array; repeated CLI
+exclusions form a single list. `[]` clears earlier exclusions but not the scope
+preset. An inherited limit is validated but does not affect `--inspect`;
+explicit `--limit` with `--inspect` remains invalid.
+
+A project file can also contain `modules`. Both files may include an optional
+string `$schema` as inert metadata: the runtime never opens or fetches it.
+Unknown keys, duplicate keys, unreadable or over-1 MiB files and invalid values
+fail with a diagnostic on stderr and no report. Help, version and explain do not
+load settings. Example project file:
+
+```json
+{"limit": 5, "exclude-prefix": ["vendor/"], "modules": {"Core": ["src"]}}
+```
+
+Schemas are installed at `<prefix>/share/git-hotspots/schemas/`, including
+`user.schema.json`, `project.schema.json` and their shared local reference.
+Associate each settings file with its corresponding installed schema in your
+editor's local JSON settings. For example, in VS Code's user settings, replace
+`<local-schema-URI>` with a file URL for the installed schema directory:
+
+```json
+{"json.schemas": [
+  {"fileMatch": ["**/git-hotspots/config.json"], "url": "<local-schema-URI>/user.schema.json"},
+  {"fileMatch": ["**/.config/git-hotspots.json"], "url": "<local-schema-URI>/project.schema.json"}
+]}
+```
+
+Editor schemas check individual names and paths, but not every runtime rule,
+such as overlapping module directories. The schema's maximum limit is the
+64-bit unsigned maximum; runtime accepts only values fitting the target's
+`usize`, which may be smaller. Editors using floating-point JSON numbers may
+round large integers and cannot reliably enforce the exact upper boundary. The
+runtime remains authoritative. No network access is required for local schema
+references.
+
 ## Investigate saved modules
 
-Save a mapping in `.git-hotspots.json` at the repository root, even when
-`--repo` points to a subdirectory of that repository:
+Save a `modules` object in `.config/git-hotspots.json` at the repository root:
+
+```json
+{"modules": {"Core": ["src", "lib"], "Docs": ["docs"]}}
+```
+
+If `modules` is absent, module commands fall back to the legacy root
+`.git-hotspots.json`, whose entire contents are the mapping:
 
 ```json
 {"Core": ["src", "lib"], "Docs": ["docs"]}
 ```
+
+If neither is present, the diagnostic directs you to add `modules` to the
+project file.
 
 Use unique, non-empty names that do not start with `-`, and non-empty arrays
 of repo-relative directory names with `/` separators. A trailing `/` is
 optional. Absolute paths, empty, `.` and `..` components, control characters,
 backslashes and colons are invalid. A directory can appear only once; nested
 assignments are invalid even within the same module. Historical directories
-need not exist in the working tree. The mapping is read afresh on each module
-invocation and ignored by ordinary file reports. `{}` is a valid empty mapping.
+need not exist in the working tree. A present project `modules` replaces the
+legacy mapping, even when empty; the unselected legacy file is not opened.
+Project mappings are validated even for ordinary file reports. A mapping of
+`{}` is valid and empty.
 
 ```sh
 ./zig-out/bin/git-hotspots --repo . --modules --limit 5

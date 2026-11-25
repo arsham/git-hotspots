@@ -168,6 +168,9 @@ pub fn build(b: *std.Build) void {
     const setup_fixtures = b.addSystemCommand(&.{ "sh", "tools/setup-fixtures.sh" });
     b.installArtifact(exe);
     b.installFile("man/git-hotspots.1", "share/man/man1/git-hotspots.1");
+    inline for (.{ "common.schema.json", "user.schema.json", "project.schema.json" }) |schema| {
+        b.installFile("schemas/" ++ schema, "share/git-hotspots/schemas/" ++ schema);
+    }
 
     const unit_test_module = b.createModule(.{
         .root_source_file = b.path("src/main.zig"),
@@ -203,12 +206,17 @@ pub fn build(b: *std.Build) void {
     const integration_tests = b.addSystemCommand(&.{ "sh", "tests/integration.sh" });
     integration_tests.addArtifactArg(exe);
     integration_tests.step.dependOn(&setup_fixtures.step);
+    const settings_integration = b.addSystemCommand(&.{ "python3", "tests/settings-integration.py" });
+    settings_integration.addArtifactArg(exe);
+    const settings_facts_check = b.addSystemCommand(&.{ "python3", "tools/check-settings-facts.py" });
 
     const test_step = b.step("test", "Run unit and integration tests");
     run_unit_tests.step.dependOn(&setup_fixtures.step);
     test_step.dependOn(&run_unit_tests.step);
     test_step.dependOn(&run_relation_provider_conformance.step);
     test_step.dependOn(&integration_tests.step);
+    test_step.dependOn(&settings_integration.step);
+    test_step.dependOn(&settings_facts_check.step);
 
     const fast_fmt_check = b.addSystemCommand(&.{ "zig", "fmt", "--check", "build.zig", "src", "tests" });
     const fast_shell_syntax = b.addSystemCommand(&.{
@@ -222,6 +230,8 @@ pub fn build(b: *std.Build) void {
     pre_commit_step.dependOn(&exe.step);
     pre_commit_step.dependOn(&run_unit_tests.step);
     pre_commit_step.dependOn(&run_relation_provider_conformance.step);
+    pre_commit_step.dependOn(&settings_integration.step);
+    pre_commit_step.dependOn(&settings_facts_check.step);
 
     const validate = b.addSystemCommand(&.{ "sh", "tools/validate.sh" });
     validate.addArtifactArg(exe);
@@ -242,6 +252,8 @@ pub fn build(b: *std.Build) void {
 
     const validate_step = b.step("validate", "Run full local validation workflow");
     validate_step.dependOn(&validate.step);
+    validate_step.dependOn(&settings_integration.step);
+    validate_step.dependOn(&settings_facts_check.step);
 
     const tree_sitter_build_proof_module = b.createModule(.{
         .root_source_file = b.path("tests/tree_sitter_build_proof.zig"),

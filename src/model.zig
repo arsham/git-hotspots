@@ -1,4 +1,5 @@
 const std = @import("std");
+const settings_facts = @import("settings_facts.zig");
 const provider = @import("provider.zig");
 const historical_symbol_attribution = @import("historical_symbol_attribution.zig");
 
@@ -15,7 +16,10 @@ pub const ModuleMode = union(enum) { list, detail: []const u8 };
 pub const Config = struct {
     modules: ?ModuleMode = null,
     repo_path: []const u8,
-    limit: usize = 10,
+    resolved_root: ?[]const u8 = null,
+    limit: usize = settings_facts.default_limit,
+    cli_limit_seen: bool = false,
+    cli_exclude_seen: bool = false,
     symbol_limit: ?usize = null,
     format: Format = .table,
     progress: bool = false,

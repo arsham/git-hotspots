@@ -1,0 +1,13 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "project.schema.json",
+  "title": "git-hotspots project settings",
+  "type": "object",
+  "properties": {
+    "$schema": {"$ref": "common.schema.json#/$defs/$schema"},
+    "limit": {"$ref": "common.schema.json#/$defs/limit"},
+    "exclude-prefix": {"$ref": "common.schema.json#/$defs/exclude-prefix"},
+    "modules": {"$ref": "common.schema.json#/$defs/modules"}
+  },
+  "additionalProperties": false
+}

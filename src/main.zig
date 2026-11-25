@@ -29,13 +29,15 @@ pub fn main(init: std.process.Init.Minimal) !void {
     const stderr = &stderr_writer.interface;
     defer stderr.flush() catch {};
 
-    try app.run(allocator, io, args, stdout, stderr);
+    const env = try init.environ.createMap(arena);
+    try app.run(allocator, io, env, args, stdout, stderr);
 }
 
 test {
     _ = @import("cli.zig");
     _ = @import("explain.zig");
     _ = @import("git.zig");
+    _ = @import("modules.zig");
     _ = @import("git_hunks.zig");
     _ = @import("historical_symbol_attribution.zig");
     _ = @import("historical_symbol_pipeline.zig");
