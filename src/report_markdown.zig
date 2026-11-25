@@ -273,7 +273,7 @@ fn renderSymbolRelationshipReportMarkdown(writer: anytype, analysis: model.Analy
         try fmt.markdownText(writer, record.source_key);
         try writer.writeAll(" | ");
         try fmt.markdownText(writer, record.target_key);
-        try writer.print(" | {} | ", .{std.mem.startsWith(u8, record.target_key, "unresolved:")});
+        try writer.print(" | {} | ", .{record.targetUnresolved()});
         try fmt.markdownText(writer, record.provider_name);
         try writer.writeAll(" | ");
         try fmt.markdownText(writer, record.provider_input_identity);

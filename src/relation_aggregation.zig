@@ -401,7 +401,7 @@ fn relationEndpointKey(allocator: std.mem.Allocator, endpoint: provider.Relation
         .file => |file| std.fmt.allocPrint(allocator, "file:{s}", .{file.path}),
         .current_symbol => |symbol| std.fmt.allocPrint(allocator, "symbol:{s}:{s}:{s}", .{ symbol.path, symbol.name, @tagName(symbol.kind) }),
         .report_symbol => |symbol| std.fmt.allocPrint(allocator, "report-symbol:{s}:{s}:{any}", .{ symbol.path, symbol.name, symbol.rank }),
-        .unresolved => |named| std.fmt.allocPrint(allocator, "unresolved:{s}", .{named.value}),
+        .unresolved => |named| std.fmt.allocPrint(allocator, model.RelationRecord.unresolved_prefix ++ "{s}", .{named.value}),
         .external_string => |named| std.fmt.allocPrint(allocator, "external:{s}", .{named.value}),
     };
 }

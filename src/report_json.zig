@@ -369,7 +369,7 @@ fn renderSymbolRelationshipsJson(writer: anytype, analysis: model.Analysis) !voi
         try fmt.jsonString(writer, record.source_key);
         try writer.print(", \"target_endpoint\": ", .{});
         try fmt.jsonString(writer, record.target_key);
-        try writer.print(", \"target_unresolved\": {}, \"evidence_basis\": ", .{std.mem.startsWith(u8, record.target_key, "unresolved:")});
+        try writer.print(", \"target_unresolved\": {}, \"evidence_basis\": ", .{record.targetUnresolved()});
         try fmt.jsonString(writer, record.evidence_basis);
         try writer.print(", \"provider\": {{ \"name\": ", .{});
         try fmt.jsonString(writer, record.provider_name);

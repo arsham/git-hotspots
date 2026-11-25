@@ -164,6 +164,12 @@ pub const RelationRecord = struct {
     confidence: provider.Confidence,
     caveats: [][]const u8,
     sort_key: []const u8,
+
+    pub const unresolved_prefix = "unresolved:";
+
+    pub fn targetUnresolved(self: RelationRecord) bool {
+        return std.mem.startsWith(u8, self.target_key, unresolved_prefix);
+    }
 };
 
 pub const RelationAggregationReport = struct {

@@ -74,7 +74,7 @@ fn summarize(report: model.RelationAggregationReport, shown: usize) Summary {
     }
 
     for (report.records) |record| {
-        if (std.mem.startsWith(u8, record.target_key, "unresolved:")) {
+        if (record.targetUnresolved()) {
             summary.unresolved_targets += 1;
         }
     }
@@ -153,6 +153,12 @@ fn testProvider(omitted_count: usize, cap_reached: bool) model.RelationProviderR
         .omitted_count = omitted_count,
         .cap_reached = cap_reached,
     };
+}
+
+test "target unresolved is independent of relation kind and excludes external targets" {
+    try std.testing.expect(testRecord(.call, "unresolved:missing").targetUnresolved());
+    try std.testing.expect(!testRecord(.unresolved, "symbol:src/example.py:found:function").targetUnresolved());
+    try std.testing.expect(!testRecord(.call, "external:package.name").targetUnresolved());
 }
 
 test "relationship summary counts present kinds and uncertainty only when present" {

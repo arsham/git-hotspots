@@ -75,7 +75,7 @@ fn renderSymbolRelationshipRows(writer: anytype, analysis: model.Analysis, repor
     }
     const shown_records = report.records[0..shown];
     for (shown_records, 0..) |record, row_index| {
-        try writer.print("  {s} {s} source={s} target={s} unresolved={} provider={s} input={s} freshness={s} failure={s} confidence={s} basis={s} caveats=", .{ @tagName(record.kind), @tagName(record.direction), record.source_key, record.target_key, std.mem.startsWith(u8, record.target_key, "unresolved:"), record.provider_name, record.provider_input_identity, @tagName(record.freshness), @tagName(record.failure), @tagName(record.confidence), record.evidence_basis });
+        try writer.print("  {s} {s} source={s} target={s} unresolved={} provider={s} input={s} freshness={s} failure={s} confidence={s} basis={s} caveats=", .{ @tagName(record.kind), @tagName(record.direction), record.source_key, record.target_key, record.targetUnresolved(), record.provider_name, record.provider_input_identity, @tagName(record.freshness), @tagName(record.failure), @tagName(record.confidence), record.evidence_basis });
         try relation_caveats.renderTableRefs(writer, shown_records, row_index);
         try writer.writeByte('\n');
     }
