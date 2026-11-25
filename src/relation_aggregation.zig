@@ -356,11 +356,10 @@ fn appendRelationRecord(
 
     for (records.items) |*existing| {
         if (!std.mem.eql(u8, existing.sort_key, sort_key)) continue;
+        try mergeCaveats(allocator, &existing.caveats, relation.caveats, relation.provider.caveats);
         allocator.free(source_key);
         allocator.free(target_key);
         allocator.free(sort_key);
-        try mergeCaveats(allocator, &existing.caveats, relation.caveats);
-        try mergeCaveats(allocator, &existing.caveats, relation.provider.caveats);
         return false;
     }
 
@@ -433,17 +432,24 @@ fn currentSymbolCandidateCount(analysis: model.Analysis) usize {
 
 fn appendOwnedCaveat(allocator: std.mem.Allocator, caveats: *std.ArrayList([]const u8), caveat: []const u8) !void {
     for (caveats.items) |existing| if (std.mem.eql(u8, existing, caveat)) return;
-    try caveats.append(allocator, try allocator.dupe(u8, caveat));
+    const owned = try allocator.dupe(u8, caveat);
+    errdefer allocator.free(owned);
+    try caveats.append(allocator, owned);
 }
 
-fn mergeCaveats(allocator: std.mem.Allocator, target: *[][]const u8, caveats: []const []const u8) !void {
+fn mergeCaveats(allocator: std.mem.Allocator, target: *[][]const u8, candidate_caveats: []const []const u8, provider_caveats: []const []const u8) !void {
     var merged: std.ArrayList([]const u8) = .empty;
-    errdefer deinitStringList(allocator, merged.items);
-    for (target.*) |existing| try appendOwnedCaveat(allocator, &merged, existing);
-    for (caveats) |caveat| try appendOwnedCaveat(allocator, &merged, caveat);
+    errdefer {
+        deinitStringList(allocator, merged.items);
+        merged.deinit(allocator);
+    }
+    try mergeCaveatsList(allocator, &merged, target.*);
+    try mergeCaveatsList(allocator, &merged, candidate_caveats);
+    try mergeCaveatsList(allocator, &merged, provider_caveats);
+    const replacement = try merged.toOwnedSlice(allocator);
     deinitStringList(allocator, target.*);
     allocator.free(target.*);
-    target.* = try merged.toOwnedSlice(allocator);
+    target.* = replacement;
 }
 
 fn mergeCaveatsList(allocator: std.mem.Allocator, target: *std.ArrayList([]const u8), caveats: []const []const u8) !void {
@@ -740,6 +746,57 @@ test "relation aggregation merges duplicate candidate caveats across passes" {
     try std.testing.expectEqual(@as(usize, 1), records.items.len);
     try containsCaveat(records.items[0].caveats, "first caveat");
     try containsCaveat(records.items[0].caveats, "second caveat");
+}
+
+test "duplicate relation merge is atomic on allocation failure and preserves caveat order" {
+    const allocator = std.testing.allocator;
+    const original = [_][]const u8{ "existing", "shared", "provider caveat" };
+    const expected = [_][]const u8{
+        "existing",    "shared",      "provider caveat", "candidate 1", "candidate 2",
+        "candidate 3", "candidate 4", "candidate 5",     "candidate 6", "candidate 7",
+        "candidate 8", "candidate 9", "provider new",
+    };
+    var duplicate = relationCandidateFixture(&.{
+        "shared",      "candidate 1", "candidate 2", "candidate 3", "candidate 4",
+        "candidate 5", "candidate 6", "candidate 7", "candidate 8", "candidate 9",
+        "existing",
+    });
+    duplicate.provider.caveats = &.{ "candidate 1", "provider new", "shared", "provider new" };
+
+    var fail_offset: usize = 0;
+    while (true) : (fail_offset += 1) {
+        var failing = std.testing.FailingAllocator.init(allocator, .{});
+        const test_allocator = failing.allocator();
+        var records: std.ArrayList(model.RelationRecord) = .empty;
+        defer {
+            deinitRelationRecords(test_allocator, records.items);
+            records.deinit(test_allocator);
+        }
+        const first = relationCandidateFixture(&.{ "existing", "shared" });
+        try std.testing.expectEqual(false, (try appendRelationRecord(test_allocator, &records, first, 8)).?);
+        const before = records.items[0];
+        const allocated_before = failing.allocated_bytes;
+        const freed_before = failing.freed_bytes;
+        failing.fail_index = failing.alloc_index + fail_offset;
+        failing.resize_fail_index = failing.resize_index;
+
+        const result = appendRelationRecord(test_allocator, &records, duplicate, 8) catch |err| {
+            try std.testing.expectEqual(error.OutOfMemory, err);
+            try std.testing.expectEqual(@as(usize, 1), records.items.len);
+            try std.testing.expectEqual(before.caveats.ptr, records.items[0].caveats.ptr);
+            try std.testing.expectEqual(before.sort_key.ptr, records.items[0].sort_key.ptr);
+            try std.testing.expectEqual(original.len, records.items[0].caveats.len);
+            for (original, records.items[0].caveats) |want, got| try std.testing.expectEqualStrings(want, got);
+            try std.testing.expectEqual(failing.allocated_bytes - allocated_before, failing.freed_bytes - freed_before);
+            continue;
+        };
+        try std.testing.expectEqual(false, result.?);
+        try std.testing.expectEqual(@as(usize, 1), records.items.len);
+        try std.testing.expectEqual(expected.len, records.items[0].caveats.len);
+        for (expected, records.items[0].caveats) |want, got| try std.testing.expectEqualStrings(want, got);
+        try std.testing.expect(fail_offset > 0);
+        break;
+    }
 }
 
 test "relation aggregation file cap can truncate one file while another completes" {
