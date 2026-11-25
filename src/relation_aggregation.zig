@@ -286,8 +286,10 @@ fn appendProviderReport(
 ) !void {
     const provider_report = try cloneProvider(allocator, extraction.provider);
     errdefer allocator.free(provider_report.input.identity);
+    const file_path = try allocator.dupe(u8, candidate.path);
+    errdefer allocator.free(file_path);
     try providers.append(allocator, .{
-        .file_path = try allocator.dupe(u8, candidate.path),
+        .file_path = file_path,
         .parent_rank = candidate.parent_rank,
         .provider = provider_report,
         .candidate_count = extraction.candidates.len,
@@ -303,8 +305,10 @@ fn appendInvalidPathProviderReport(
 ) !void {
     const identity = try std.fmt.allocPrint(allocator, "working-tree:{s}", .{candidate.path});
     errdefer allocator.free(identity);
+    const file_path = try allocator.dupe(u8, candidate.path);
+    errdefer allocator.free(file_path);
     try providers.append(allocator, .{
-        .file_path = try allocator.dupe(u8, candidate.path),
+        .file_path = file_path,
         .parent_rank = candidate.parent_rank,
         .provider = .{
             .name = "tree-sitter-python-relations",
@@ -738,6 +742,33 @@ test "relation aggregation records filtered scope and no provider success cases"
     try std.testing.expectEqual(@as(usize, 0), report.records.len);
     try std.testing.expect(reportContainsCaveat(report, "filtered retained hotspot scope"));
     try std.testing.expect(reportContainsCaveat(report, "non-ok evidence"));
+}
+
+fn checkProviderInsertion(allocator: std.mem.Allocator, invalid: bool) !void {
+    var providers: std.ArrayList(model.RelationProviderReport) = .empty;
+    defer {
+        deinitProviderReports(allocator, providers.items);
+        providers.deinit(allocator);
+    }
+    const candidate: CandidateFile = .{ .path = "pkg/app.py", .parent_rank = 3 };
+    const evidence = relationCandidateFixture(&.{}).provider;
+    if (invalid) {
+        try appendInvalidPathProviderReport(allocator, &providers, candidate);
+    } else {
+        try appendProviderReport(allocator, &providers, candidate, .{ .provider = evidence, .candidates = &.{} });
+    }
+    try std.testing.expectEqual(@as(usize, 1), providers.items.len);
+    const report = providers.items[0];
+    try std.testing.expectEqualStrings(candidate.path, report.file_path);
+    try std.testing.expectEqual(candidate.parent_rank, report.parent_rank);
+    try std.testing.expectEqualStrings(if (invalid) "working-tree:pkg/app.py" else evidence.input.identity, report.provider.input.identity);
+    try std.testing.expectEqual(report.provider.input.identity.ptr, report.provider.provenance.input_identity.ptr);
+    try std.testing.expectEqual(if (invalid) provider.Failure.skipped else evidence.failure, report.provider.failure);
+}
+
+test "provider insertion owns paths on success and failure" {
+    try std.testing.checkAllAllocationFailures(std.testing.allocator, checkProviderInsertion, .{false});
+    try std.testing.checkAllAllocationFailures(std.testing.allocator, checkProviderInsertion, .{true});
 }
 
 fn checkNewRelationRecord(allocator: std.mem.Allocator) !void {
