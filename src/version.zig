@@ -1,1 +1,1 @@
-pub const value = "0.1.0-alpha.5";
+pub const value = @import("build_version").value;

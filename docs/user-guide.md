@@ -21,6 +21,11 @@ zig build
 ./zig-out/bin/git-hotspots --help
 ```
 
+For a user-local override, run `zig build -p "$HOME/.local"` and put
+`$HOME/.local/bin` first on `PATH`. The local binary can be removed manually
+without changing the package; shell lookup behaviour after removal varies. The
+man page is installed under the same prefix.
+
 Before sharing changes to this repository, run the local validation workflow:
 
 ```sh
@@ -52,40 +57,14 @@ The local packaging path is for Linux dogfood validation only. It is not a
 published GitHub Release, AUR package, package-manager install promise, or
 multi-platform distribution.
 
-Build and smoke-test the native Linux release archive:
+Run `./tools/package-arch.sh` on Arch to build and check a package, or
+`./tools/release-linux.sh` for the archive alone. The package command prints
+its output path. A release requires a clean exact release tag or a valid
+`GIT_HOTSPOTS_VERSION`; dirty Git checkouts are rejected. Development builds
+include the commit and dirty status when available. Neither command installs
+anything into a system or user prefix.
 
-```sh
-./tools/release-linux.sh
-mkdir -p /tmp/git-hotspots-release-smoke
-tar -xzf dist/git-hotspots-0.1.0-alpha.5-linux-$(uname -m).tar.gz -C /tmp/git-hotspots-release-smoke
-/tmp/git-hotspots-release-smoke/git-hotspots-0.1.0-alpha.5-linux-$(uname -m)/git-hotspots --version
-/tmp/git-hotspots-release-smoke/git-hotspots-0.1.0-alpha.5-linux-$(uname -m)/git-hotspots --help
-```
-
-Build the unpublished Arch dogfood package when standard Arch tooling is
-available:
-
-```sh
-cp dist/git-hotspots-0.1.0-alpha.5-linux-$(uname -m).tar.gz packaging/aur/git-hotspots-bin/
-cd packaging/aur/git-hotspots-bin
-makepkg --printsrcinfo
-makepkg -f
-pacman -Qp git-hotspots-bin-0.1.0_alpha.5-1-$(uname -m).pkg.tar*
-```
-
-To avoid overwriting an existing user-managed `git-hotspots`, smoke-test the
-package by extracting it into a temporary directory instead of installing it
-system-wide:
-
-```sh
-mkdir -p /tmp/git-hotspots-package-smoke
-bsdtar -xf git-hotspots-bin-0.1.0_alpha.5-1-$(uname -m).pkg.tar* -C /tmp/git-hotspots-package-smoke
-/tmp/git-hotspots-package-smoke/usr/bin/git-hotspots --version
-/tmp/git-hotspots-package-smoke/usr/bin/git-hotspots --help
-```
-
-If `makepkg`, `pacman`, or `bsdtar` is unavailable, record that explicit
-unavailable-tool finding and keep the release archive smoke evidence. The
+The
 default release and package commands do not contact remotes, fetch release
 metadata, upload files, publish to AUR, create tags, emit telemetry, or require
 credentials.

@@ -1,11 +1,7 @@
-# Local dogfood PKGBUILD for an unpublished binary package.
-# Build ../.. with tools/release-linux.sh, copy the matching archive here, then
-# run makepkg locally. Do not publish this PKGBUILD until publication scope is
-# explicitly added.
-
+# Local dogfood template. tools/package-arch.sh supplies the validated version.
 pkgname=git-hotspots-bin
-pkgver=0.1.0_alpha.5
 pkgrel=1
+epoch=1
 pkgdesc='Deterministic local Git-history hotspot prompts, local dogfood binary package'
 arch=('x86_64' 'aarch64')
 url='https://github.com/arsham/git-hotspots'
@@ -14,7 +10,6 @@ depends=('git')
 provides=('git-hotspots')
 conflicts=('git-hotspots')
 
-_upstream_version=${pkgver/_/-}
 source_x86_64=("git-hotspots-${_upstream_version}-linux-x86_64.tar.gz")
 source_aarch64=("git-hotspots-${_upstream_version}-linux-aarch64.tar.gz")
 sha256sums_x86_64=('SKIP')
@@ -38,7 +33,5 @@ package() {
   install -Dm644 "${release_dir}/README.md" "${pkgdir}/usr/share/doc/git-hotspots/README.md"
   install -Dm644 "${release_dir}/man/git-hotspots.1" "${pkgdir}/usr/share/man/man1/git-hotspots.1"
 
-  if [[ -f "${release_dir}/THIRDPARTYNOTICES.md" ]]; then
-    install -Dm644 "${release_dir}/THIRDPARTYNOTICES.md" "${pkgdir}/usr/share/licenses/${pkgname}/THIRDPARTYNOTICES.md"
-  fi
+  install -Dm644 "${release_dir}/THIRD_PARTY_NOTICES.md" "${pkgdir}/usr/share/licenses/${pkgname}/THIRD_PARTY_NOTICES.md"
 }

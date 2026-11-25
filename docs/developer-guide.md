@@ -248,21 +248,13 @@ for file in .githooks/* tools/*.sh tests/*.sh; do
 done
 ```
 
-When touching packaged dogfood delivery, also run the Linux release archive
-smoke and Arch package metadata or build checks when local tools are available:
-
-```sh
-./tools/release-linux.sh
-makepkg --printsrcinfo
-makepkg -f
-pacman -Qp git-hotspots-bin-0.1.0_alpha.5-1-$(uname -m).pkg.tar*
-```
-
-Run the `makepkg` and `pacman` commands from
-`packaging/aur/git-hotspots-bin/` after copying the generated release archive
-there. If Arch tooling is unavailable, record that explicitly and keep the
-archive unpack, `--version`, and `--help` smoke evidence. Do not require root or
-system package installation for automated validation.
+When touching packaged dogfood delivery, run `./tools/package-arch.sh` in a
+clean release checkout or disposable export with an explicit release version.
+Inspect the resulting package metadata, extract it and exercise its binary;
+check the archive as well. `./tools/release-linux.sh` builds only the archive.
+Use an isolated prefix to verify binary and man page installation. If Arch
+tooling is unavailable, record that explicitly. Do not require root or system package
+installation for automated validation.
 
 Run `zig build validate-all` when touching provider lanes, vendored
 Tree-sitter proof wiring, language query contracts, or proof aggregate logic.

@@ -6,22 +6,34 @@ packages, absolute local paths, upload logs, or machine-specific raw output.
 
 Expected validation sequence:
 
-1. Run `./tools/release-linux.sh` on a native Linux host.
-2. Unpack `dist/git-hotspots-0.1.0-alpha.5-linux-$(uname -m).tar.gz` into a
-   temporary directory.
-3. Run the unpacked `git-hotspots --version` and `git-hotspots --help`.
-4. Copy the archive into `packaging/aur/git-hotspots-bin/`.
-5. When Arch tooling is available, run `makepkg --printsrcinfo`, `makepkg -f`,
-   `pacman -Qp` on the built package, and a package-extracted binary smoke
-   test.
-6. When Arch tooling is unavailable, record that finding and use the release
-   archive smoke as independent evidence.
-7. Confirm generated `dist/` and package output files are ignored local outputs
-   and do not require committing binaries or packages.
+1. In a clean exact release checkout or disposable export with a valid explicit
+   release version, run `./tools/package-arch.sh` on native Arch Linux. For an
+   archive alone, run `./tools/release-linux.sh`.
+2. Unpack the archive and the printed package into disposable directories. Check
+   the binaries' `--version` and `--help`, package metadata, licence, notices
+   and man page, and confirm version agreement.
+3. Check upgrade order with `vercmp`, including the legacy alpha and final.
+4. Install a build into an isolated prefix and check its binary and man page.
+5. Record unavailable Arch tooling explicitly. Generated `dist/` outputs remain
+   local and are not committed.
 
 Current status: local dogfood only. Publishing GitHub Releases, AUR uploads,
 release signing, official checksums, multi-platform builds, and hosted release
 automation remain future work.
+
+## Tag-derived local package and prefix install
+
+On native x86_64 Arch with Zig 0.17.1, a disposable clean checkout tagged
+`v0.1.0-alpha.6` produced an archive and package without a version override.
+Both extracted binaries reported `0.1.0-alpha.6`; the package included the man
+page, licence and third-party notices. `vercmp` confirmed the upgrade order
+`0.1.0_alpha.5-1` < `1:0.1.0.0.alpha.6-1` < `1:0.1.0.1-1`. This is evidence
+for that migration sequence, not general prerelease ordering.
+
+A separate prefix install produced the tagged binary and a man page identical
+to the source. The dirty tagged checkout reported a development identity even
+with a matching explicit version, and release packaging rejected it. No system
+package installation, publication or aarch64 execution was tested.
 
 ## Release-readiness validation evidence, 2026-05-29
 

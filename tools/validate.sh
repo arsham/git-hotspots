@@ -5,6 +5,7 @@ ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 cd "$ROOT" || exit 1
 
 EXE=${1:-./zig-out/bin/git-hotspots}
+. tests/fixture-diff.sh
 PROJECT_EXCLUDE_ARGS="--exclude-prefix .flow/ --exclude-prefix .zig-cache/ --exclude-prefix zig-out/ --exclude-prefix target/ --exclude-prefix node_modules/ --exclude-prefix dist/ --exclude-prefix build/ --exclude-prefix coverage/"
 if [ "$#" -gt 0 ]; then
   shift
@@ -693,7 +694,7 @@ explain_output_checks() {
   diff -u "$help_out" "$ARTIFACT_DIR/help-repo.txt" >/dev/null || return 1
   "$EXE" --version > "$version_out" 2> "$explain_err" || return 1
   [ ! -s "$explain_err" ] || return 1
-  [ "$(cat "$version_out")" = 'git-hotspots 0.1.0-alpha.5' ] || return 1
+  grep -Eq '^git-hotspots [0-9]+\.[0-9]+\.[0-9]+([-][0-9A-Za-z.-]+)?$' "$version_out" || return 1
 
   nongit=$(mktemp -d "$ARTIFACT_DIR/nongit.XXXXXX")
   (cd "$nongit" && "$EXE_ABS" --explain > "$explain_nongit" 2> "$explain_err") || return 1
@@ -701,7 +702,7 @@ explain_output_checks() {
   diff -u fixtures/expected/explain.txt "$explain_nongit" >/dev/null || return 1
   (cd "$nongit" && "$EXE_ABS" --version > "$version_nongit" 2> "$explain_err") || return 1
   [ ! -s "$explain_err" ] || return 1
-  [ "$(cat "$version_nongit")" = 'git-hotspots 0.1.0-alpha.5' ] || return 1
+  cmp -s "$version_out" "$version_nongit" || return 1
   (cd "$nongit" && "$EXE_ABS" -h > "$ARTIFACT_DIR/help-nongit.txt" 2> "$explain_err") || return 1
   [ ! -s "$explain_err" ] || return 1
   diff -u "$help_out" "$ARTIFACT_DIR/help-nongit.txt" >/dev/null || return 1
@@ -1064,6 +1065,7 @@ historical_aggregate_bound_checks() {
 }
 
 packaging_surface_checks() {
+  sh tests/version-resolver.sh || return 1
   [ -x tools/release-linux.sh ] || return 1
   [ -f packaging/aur/git-hotspots-bin/PKGBUILD ] || return 1
   [ -f packaging/aur/git-hotspots-bin/README.md ] || return 1
@@ -1072,12 +1074,13 @@ packaging_surface_checks() {
   grep -Fq 'local Linux host required' tools/release-linux.sh || return 1
   grep -Fq 'ReleaseSafe' tools/release-linux.sh || return 1
   grep -Fq 'LICENSE' tools/release-linux.sh || return 1
-  grep -Fq 'THIRDPARTYNOTICES.md' tools/release-linux.sh || return 1
+  [ -f THIRD_PARTY_NOTICES.md ] || return 1
+  [ -x tools/package-arch.sh ] || return 1
   grep -Fq 'pkgname=git-hotspots-bin' packaging/aur/git-hotspots-bin/PKGBUILD || return 1
   grep -Fq 'source_x86_64' packaging/aur/git-hotspots-bin/PKGBUILD || return 1
   grep -Fq 'provides=(' packaging/aur/git-hotspots-bin/PKGBUILD || return 1
-  grep -Fq 'makepkg --printsrcinfo' packaging/aur/git-hotspots-bin/README.md || return 1
-  grep -Fq 'package-extracted binary smoke' docs/packaging-smoke-evidence.md || return 1
+  grep -Fq './tools/package-arch.sh' packaging/aur/git-hotspots-bin/README.md || return 1
+  grep -Fq './tools/package-arch.sh' docs/packaging-smoke-evidence.md || return 1
   grep -Fq 'unpublished' README.md docs/user-guide.md docs/developer-guide.md || return 1
   for path in README.md docs/user-guide.md docs/developer-guide.md tools/validate.sh; do
     grep -Fq 'packaged' "$path" || return 1
@@ -1092,11 +1095,10 @@ license_version_checks() {
   grep -q 'Apache License' LICENSE || return 1
   grep -q 'Version 2.0' LICENSE || return 1
   grep -q 'Apache License, Version 2.0' README.md || return 1
-  grep -q '0.1.0-alpha.5' README.md || return 1
   grep -q 'Zig `0.17.1`' README.md || return 1
   grep -q 'zig build validate' CONTRIBUTING.md || return 1
   grep -q 'public alpha' CONTRIBUTING.md || return 1
-  [ "$("$EXE" --version)" = 'git-hotspots 0.1.0-alpha.5' ] || return 1
+  "$EXE" --version | grep -Eq '^git-hotspots [0-9]+\.[0-9]+\.[0-9]+([-][0-9A-Za-z.-]+)?$' || return 1
   ! grep -R '0\.0\.0-spike' README.md CONTRIBUTING.md src fixtures/expected tests tools build.zig >/dev/null 2>&1 || return 1
 }
 
@@ -1174,15 +1176,16 @@ source_install_smoke() {
     --exclude='./fixtures' \
     . | (cd "$copy" && tar -xf -) || return 1
 
-  (cd "$copy" && zig build >/dev/null 2>&1) || return 1
+  (cd "$copy" && unset GIT_HOTSPOTS_VERSION && zig build >/dev/null 2>&1) || return 1
   copy_exe=$copy/zig-out/bin/git-hotspots
-  [ "$($copy_exe --version)" = 'git-hotspots 0.1.0-alpha.5' ] || return 1
+  [ "$("$copy_exe" --version)" = 'git-hotspots 0.0.0-dev.unknown' ] || return 1
+  (cd "$copy" && sh tools/setup-fixtures.sh) || return 1
   "$copy_exe" --help >/dev/null || return 1
   "$copy_exe" --explain >/dev/null || return 1
   copy_json=$ARTIFACT_DIR/source-copy-basic.json
   "$copy_exe" --repo "$copy/fixtures/basic" --format json > "$copy_json" || return 1
   summary=$(json_count_summary "$copy_json") || return 1
-  printf 'source-install-copy %s version=0.1.0-alpha.5\n' "$summary" >> "$SMOKES"
+  printf 'source-install-copy %s version=0.0.0-dev.unknown\n' "$summary" >> "$SMOKES"
 }
 
 choose_timing_tool() {

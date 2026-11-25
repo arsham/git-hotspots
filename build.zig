@@ -146,6 +146,9 @@ fn addTreeSitterProviders(b: *std.Build, module: *std.Build.Module) void {
 pub fn build(b: *std.Build) void {
     const target = b.standardTargetOptions(.{});
     const optimize = b.standardOptimizeOption(.{});
+    const version_command = b.addSystemCommand(&.{ "sh", "tools/resolve-version.sh", "--zig" });
+    version_command.has_side_effects = true;
+    const version_module = b.createModule(.{ .root_source_file = version_command.addOutputFileArg("version.zig") });
     const validate_closeout = b.option(bool, "closeout", "Require explicit second real-repo smoke evidence") orelse false;
     const validate_smoke_repo = b.option([]const u8, "smoke-repo", "Local sibling repo for close-out smoke validation");
     const validate_smoke_label = b.option([]const u8, "smoke-label", "Privacy-safe label for the sibling smoke repo");
@@ -157,14 +160,14 @@ pub fn build(b: *std.Build) void {
         .optimize = optimize,
     });
     addTreeSitterProviders(b, exe_module);
+    exe_module.addImport("build_version", version_module);
     const exe = b.addExecutable(.{
         .name = "git-hotspots",
         .root_module = exe_module,
     });
     const setup_fixtures = b.addSystemCommand(&.{ "sh", "tools/setup-fixtures.sh" });
-    b.getInstallStep().dependOn(&setup_fixtures.step);
-
     b.installArtifact(exe);
+    b.installFile("man/git-hotspots.1", "share/man/man1/git-hotspots.1");
 
     const unit_test_module = b.createModule(.{
         .root_source_file = b.path("src/main.zig"),
@@ -172,6 +175,7 @@ pub fn build(b: *std.Build) void {
         .optimize = optimize,
     });
     addTreeSitterProviders(b, unit_test_module);
+    unit_test_module.addImport("build_version", version_module);
     const unit_tests = b.addTest(.{
         .root_module = unit_test_module,
     });

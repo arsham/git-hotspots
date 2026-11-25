@@ -100,7 +100,7 @@ not the runtime authority for hotspot findings.
 
 ## Public alpha status
 
-Current version: `0.1.0-alpha.5`.
+Run `git-hotspots --version` to identify the installed build.
 
 This repository contains a narrow public alpha for local source builds. It does
 not provide published packaged binaries, package-manager availability, release
@@ -125,9 +125,11 @@ zig build
 ./zig-out/bin/git-hotspots --help
 ```
 
-Replace `<repo-url>` with the repository URL you intend to use. Until a future
-feature publishes binaries or packages, source checkout plus `zig build` is the
-public install path.
+Replace `<repo-url>` with the repository URL you intend to use. To try a local
+build ahead of an installed package, run `zig build -p "$HOME/.local"` and put
+`$HOME/.local/bin` first on `PATH`. The local binary can be removed manually
+without changing the package. The build also installs the man page under the
+prefix; shell command lookup behaviour after removal varies.
 
 ## Local Linux dogfood packaging
 
@@ -135,32 +137,16 @@ The repository also contains an unpublished local-only packaging path for Linux
 dogfood use. It is intended to prove the release archive and Arch package shape
 before any manual publication work exists.
 
-Build a native Linux release archive:
+On Arch, run `./tools/package-arch.sh` to build and check a native package;
+its path is printed on completion. For an archive only, run
+`./tools/release-linux.sh`. Both require a clean checkout at an exact release
+tag, or an explicit release version set with `GIT_HOTSPOTS_VERSION`. A dirty
+Git checkout is never packaged. Neither command installs the package.
 
-```sh
-./tools/release-linux.sh
-mkdir -p /tmp/git-hotspots-release-smoke
-tar -xzf dist/git-hotspots-0.1.0-alpha.5-linux-$(uname -m).tar.gz -C /tmp/git-hotspots-release-smoke
-/tmp/git-hotspots-release-smoke/git-hotspots-0.1.0-alpha.5-linux-$(uname -m)/git-hotspots --version
-/tmp/git-hotspots-release-smoke/git-hotspots-0.1.0-alpha.5-linux-$(uname -m)/git-hotspots --help
-```
-
-For local Arch dogfood packaging, copy the generated archive into the package
-directory and use standard Arch tooling:
-
-```sh
-cp dist/git-hotspots-0.1.0-alpha.5-linux-$(uname -m).tar.gz packaging/aur/git-hotspots-bin/
-cd packaging/aur/git-hotspots-bin
-makepkg --printsrcinfo
-makepkg -f
-pacman -Qp git-hotspots-bin-0.1.0_alpha.5-1-$(uname -m).pkg.tar*
-```
-
-When `makepkg`, `pacman`, or `bsdtar` is unavailable, record that explicit
-tooling gap and use the release archive smoke above as independent evidence.
-Do not require privileged package installation for automated validation; use a
-package-extracted smoke test when a local install could overwrite an existing
-user-managed `git-hotspots` binary.
+Clean tagged builds report the release version; other checkouts report a
+development identity with their commit and, when modified, a dirty marker.
+An export without Git reports an unknown development identity unless an
+explicit version is supplied.
 
 Generated release archives and package files stay in ignored local output
 directories. The default commands do not call GitHub APIs, upload files,
