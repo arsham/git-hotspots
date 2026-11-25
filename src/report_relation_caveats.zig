@@ -10,22 +10,14 @@ pub fn hasShownRecordCaveats(records: []const model.RelationRecord) bool {
 }
 
 pub fn renderTableRefs(writer: anytype, records: []const model.RelationRecord, row_index: usize) !void {
-    const caveats = records[row_index].caveats;
-    if (caveats.len == 0) {
-        try writer.writeAll("none");
-        return;
-    }
-    var emitted = false;
-    for (caveats, 0..) |_, caveat_index| {
-        if (isDuplicateInRow(records, row_index, caveat_index)) continue;
-        if (emitted) try writer.writeByte(',');
-        try writer.print("C{d}", .{markerNumberFor(records, row_index, caveat_index)});
-        emitted = true;
-    }
-    if (!emitted) try writer.writeAll("none");
+    try renderRefs(writer, records, row_index, ",");
 }
 
 pub fn renderMarkdownRefs(writer: anytype, records: []const model.RelationRecord, row_index: usize) !void {
+    try renderRefs(writer, records, row_index, ", ");
+}
+
+fn renderRefs(writer: anytype, records: []const model.RelationRecord, row_index: usize, delimiter: []const u8) !void {
     const caveats = records[row_index].caveats;
     if (caveats.len == 0) {
         try writer.writeAll("none");
@@ -34,7 +26,7 @@ pub fn renderMarkdownRefs(writer: anytype, records: []const model.RelationRecord
     var emitted = false;
     for (caveats, 0..) |_, caveat_index| {
         if (isDuplicateInRow(records, row_index, caveat_index)) continue;
-        if (emitted) try writer.writeAll(", ");
+        if (emitted) try writer.writeAll(delimiter);
         try writer.print("C{d}", .{markerNumberFor(records, row_index, caveat_index)});
         emitted = true;
     }
@@ -122,7 +114,7 @@ fn testRecord(caveats: [][]const u8) model.RelationRecord {
 }
 
 test "relationship caveat references are first-seen and compact" {
-    var row_one_caveats = [_][]const u8{ "shared caveat", "extra caveat" };
+    var row_one_caveats = [_][]const u8{ "shared caveat", "shared caveat", "extra caveat" };
     var row_two_caveats = [_][]const u8{"shared caveat"};
     var row_three_caveats = [_][]const u8{};
     const records = [_]model.RelationRecord{
@@ -145,6 +137,16 @@ test "relationship caveat references are first-seen and compact" {
     defer row_three.deinit();
     try renderTableRefs(&row_three.writer, &records, 2);
     try std.testing.expectEqualStrings("none", row_three.written());
+
+    var markdown: std.Io.Writer.Allocating = .init(std.testing.allocator);
+    defer markdown.deinit();
+    try renderMarkdownRefs(&markdown.writer, &records, 0);
+    try std.testing.expectEqualStrings("C1, C2", markdown.written());
+
+    var markdown_empty: std.Io.Writer.Allocating = .init(std.testing.allocator);
+    defer markdown_empty.deinit();
+    try renderMarkdownRefs(&markdown_empty.writer, &records, 2);
+    try std.testing.expectEqualStrings("none", markdown_empty.written());
 
     var summary: std.Io.Writer.Allocating = .init(std.testing.allocator);
     defer summary.deinit();
