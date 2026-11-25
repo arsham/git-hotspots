@@ -2,6 +2,16 @@ const std = @import("std");
 const model = @import("model.zig");
 const provider = @import("provider.zig");
 
+pub const Sample = struct {
+    records: []const model.RelationRecord,
+    omitted: usize,
+};
+
+pub fn sample(records: []const model.RelationRecord, limit: usize) Sample {
+    const shown = @min(records.len, limit);
+    return .{ .records = records[0..shown], .omitted = records.len - shown };
+}
+
 const RelationKindCount = struct {
     kind: provider.RelationKind,
     count: usize,
@@ -42,23 +52,23 @@ comptime {
     }
 }
 
-pub fn renderTable(writer: anytype, report: model.RelationAggregationReport, shown: usize) !void {
+pub fn renderTable(writer: anytype, report: model.RelationAggregationReport, display: Sample) !void {
     if (report.records.len == 0) return;
-    const summary = summarize(report, shown);
+    const summary = summarize(report, display);
     try writer.writeAll("  evidence summary: ");
     try renderCompact(writer, summary);
     try writer.writeByte('\n');
 }
 
-pub fn renderMarkdown(writer: anytype, report: model.RelationAggregationReport, shown: usize) !void {
+pub fn renderMarkdown(writer: anytype, report: model.RelationAggregationReport, display: Sample) !void {
     if (report.records.len == 0) return;
-    const summary = summarize(report, shown);
+    const summary = summarize(report, display);
     try writer.writeAll("- Relationship evidence summary: ");
     try renderCompact(writer, summary);
     try writer.writeByte('\n');
 }
 
-fn summarize(report: model.RelationAggregationReport, shown: usize) Summary {
+fn summarize(report: model.RelationAggregationReport, display: Sample) Summary {
     var summary = Summary{
         .emitted = report.records.len,
         .counts = undefined,
@@ -66,7 +76,7 @@ fn summarize(report: model.RelationAggregationReport, shown: usize) Summary {
         .unknown = 0,
         .unresolved = 0,
         .unresolved_targets = 0,
-        .display_limit_omitted = report.records.len - shown,
+        .display_limit_omitted = display.omitted,
         .provider_cap_omitted = 0,
         .provider_caps_reached = 0,
         .record_bound_omitted = report.omitted_record_count,
@@ -194,7 +204,7 @@ test "relationship summary counts present kinds and uncertainty only when presen
 
     var out: std.Io.Writer.Allocating = .init(std.testing.allocator);
     defer out.deinit();
-    try renderTable(&out.writer, report, records.len);
+    try renderTable(&out.writer, report, sample(report.records, records.len));
     try std.testing.expectEqualStrings("  evidence summary: emitted=3 kinds=contains:1,call:1,unknown:1 unknown=1 unresolved_targets=1 omissions=none\n", out.written());
 }
 
@@ -219,7 +229,7 @@ test "relationship summary distinguishes display limit from provider and record 
 
     var out: std.Io.Writer.Allocating = .init(std.testing.allocator);
     defer out.deinit();
-    try renderMarkdown(&out.writer, report, 1);
+    try renderMarkdown(&out.writer, report, sample(report.records, 1));
     try std.testing.expectEqualStrings("- Relationship evidence summary: emitted=3 kinds=contains:1,reference:1,unresolved:1 unresolved=1 unresolved_targets=1 human_display_sample_omitted=2 provider_partial_evidence_omitted=2 provider_caps_reached=1 record_bound_omitted=1 record_bound_exceeded=true\n", out.written());
 }
 
@@ -243,7 +253,7 @@ test "relationship summary names display sampling without implying provider cap"
 
     var out: std.Io.Writer.Allocating = .init(std.testing.allocator);
     defer out.deinit();
-    try renderTable(&out.writer, report, 1);
+    try renderTable(&out.writer, report, sample(report.records, 1));
     try std.testing.expectEqualStrings("  evidence summary: emitted=2 kinds=contains:1,reference:1 human_display_sample_omitted=1\n", out.written());
 }
 
@@ -264,6 +274,6 @@ test "relationship summary names provider partialness without display sampling" 
 
     var out: std.Io.Writer.Allocating = .init(std.testing.allocator);
     defer out.deinit();
-    try renderMarkdown(&out.writer, report, records.len);
+    try renderMarkdown(&out.writer, report, sample(report.records, records.len));
     try std.testing.expectEqualStrings("- Relationship evidence summary: emitted=1 kinds=contains:1 provider_partial_evidence_omitted=3 provider_caps_reached=1\n", out.written());
 }

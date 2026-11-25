@@ -5,6 +5,7 @@ const version = @import("version.zig");
 const fmt = @import("report_format.zig");
 const historical = @import("report_historical_symbols.zig");
 const report_symbols = @import("report_symbols.zig");
+const relation_summary = @import("report_relation_summary.zig");
 
 pub fn renderJson(allocator: std.mem.Allocator, writer: anytype, analysis: model.Analysis) !void {
     try writer.print("{{\n", .{});
@@ -318,6 +319,7 @@ fn renderCurrentLineHistoryJson(writer: anytype, line_history: provider.CurrentL
 
 fn renderSymbolRelationshipsJson(writer: anytype, analysis: model.Analysis) !void {
     const relation_report = analysis.relation_report.?;
+    const display = relation_summary.sample(relation_report.records, analysis.symbol_display.limit);
     try writer.print("  \"symbol_relationships\": {{\n", .{});
     try writer.print("    \"basis\": {{ \"kind\": ", .{});
     try fmt.jsonString(writer, "bounded-local-relation-evidence");
@@ -325,7 +327,7 @@ fn renderSymbolRelationshipsJson(writer: anytype, analysis: model.Analysis) !voi
     try fmt.jsonString(writer, "none");
     try writer.print(" }},\n", .{});
     try writer.print("    \"provenance\": {{ \"local_only\": true, \"network\": false, \"checkout\": false, \"auto_fetch\": false }},\n", .{});
-    try writer.print("    \"human_display\": {{ \"total_count\": {d}, \"shown_count\": {d}, \"omitted_count\": {d}, \"default_limit\": {d}, \"active_limit\": {d}, \"limit_source\": ", .{ relation_report.records.len, @min(relation_report.records.len, analysis.symbol_display.limit), relation_report.records.len - @min(relation_report.records.len, analysis.symbol_display.limit), model.default_symbol_display_limit, analysis.symbol_display.limit });
+    try writer.print("    \"human_display\": {{ \"total_count\": {d}, \"shown_count\": {d}, \"omitted_count\": {d}, \"default_limit\": {d}, \"active_limit\": {d}, \"limit_source\": ", .{ relation_report.records.len, display.records.len, display.omitted, model.default_symbol_display_limit, analysis.symbol_display.limit });
     try fmt.jsonString(writer, if (analysis.symbol_display.explicit_limit) "explicit" else "default");
     try writer.print(", \"sort_basis\": ", .{});
     try fmt.jsonString(writer, "source endpoint, target endpoint, kind, direction, provider, evidence basis");

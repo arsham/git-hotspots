@@ -243,10 +243,10 @@ fn renderMarkdownInlineStrings(writer: anytype, values: []const []const u8) !voi
 }
 
 fn renderSymbolRelationshipReportMarkdown(writer: anytype, analysis: model.Analysis, report: model.RelationAggregationReport) !void {
-    const shown = @min(report.records.len, analysis.symbol_display.limit);
+    const display = relation_summary.sample(report.records, analysis.symbol_display.limit);
     try writer.writeAll("## Symbol relationships\n\n");
     try writer.writeAll("Symbol relationships are opt-in bounded local provider evidence for retained ranked-file candidates only. They do not change score, file order, lineage, confidence, or file-level Git evidence, and they are not call-graph truth, dependency proof, ownership, developer metrics, or bug prediction.\n\n");
-    try writer.print("- Candidate files: {d}\n- Retained candidate files: {d}\n- Current symbol candidates: {d}\n- Provider reports: {d}\n- Relation records: {d}\n- Shown records: {d}\n- Records hidden by human display limit: {d}\n- Human display limit: {d} ({s})\n", .{ report.candidate_file_count, report.retained_candidate_file_count, report.current_symbol_candidate_count, report.providers.len, report.records.len, shown, report.records.len - shown, analysis.symbol_display.limit, if (analysis.symbol_display.explicit_limit) "explicit" else "default" });
+    try writer.print("- Candidate files: {d}\n- Retained candidate files: {d}\n- Current symbol candidates: {d}\n- Provider reports: {d}\n- Relation records: {d}\n- Shown records: {d}\n- Records hidden by human display limit: {d}\n- Human display limit: {d} ({s})\n", .{ report.candidate_file_count, report.retained_candidate_file_count, report.current_symbol_candidate_count, report.providers.len, report.records.len, display.records.len, display.omitted, analysis.symbol_display.limit, if (analysis.symbol_display.explicit_limit) "explicit" else "default" });
     try writer.print("- Relation record bound: {d}\n- Relation record bound exceeded: {}\n- Bound-omitted records: {d}\n", .{ report.relation_record_bound, report.relation_record_bound_exceeded, report.omitted_record_count });
     try writer.writeAll("- Sort basis: source endpoint, target endpoint, kind, direction, provider, evidence basis\n- Caveats:\n");
     if (report.caveats.len == 0) {
@@ -259,7 +259,7 @@ fn renderSymbolRelationshipReportMarkdown(writer: anytype, analysis: model.Analy
             try writer.writeByte('\n');
         }
     }
-    try relation_summary.renderMarkdown(writer, report, shown);
+    try relation_summary.renderMarkdown(writer, report, display);
     try writer.writeByte('\n');
     try writer.writeAll("| Kind | Direction | Source endpoint | Target endpoint | Unresolved target | Provider | Provider input | Freshness | Failure | Confidence | Evidence basis | Caveat refs |\n");
     try writer.writeAll("| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |\n");
@@ -267,7 +267,7 @@ fn renderSymbolRelationshipReportMarkdown(writer: anytype, analysis: model.Analy
         try writer.writeAll("| None | - | - | - | - | - | - | - | - | - | - | - |\n\n");
         return;
     }
-    const shown_records = report.records[0..shown];
+    const shown_records = display.records;
     for (shown_records, 0..) |record, row_index| {
         try writer.print("| {s} | {s} | ", .{ @tagName(record.kind), @tagName(record.direction) });
         try fmt.markdownText(writer, record.source_key);
