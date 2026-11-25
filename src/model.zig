@@ -167,6 +167,18 @@ pub const RelationRecord = struct {
 
     pub const unresolved_prefix = "unresolved:";
 
+    // Frees owned fields only; the enclosing record storage remains caller-owned.
+    pub fn deinit(self: RelationRecord, allocator: std.mem.Allocator) void {
+        allocator.free(self.source_key);
+        allocator.free(self.target_key);
+        allocator.free(self.evidence_basis);
+        allocator.free(self.provider_name);
+        allocator.free(self.provider_input_identity);
+        for (self.caveats) |caveat| allocator.free(caveat);
+        allocator.free(self.caveats);
+        allocator.free(self.sort_key);
+    }
+
     pub fn targetUnresolved(self: RelationRecord) bool {
         return std.mem.startsWith(u8, self.target_key, unresolved_prefix);
     }
@@ -189,16 +201,7 @@ pub const RelationAggregationReport = struct {
             allocator.free(file.provider.input.identity);
         }
         allocator.free(self.providers);
-        for (self.records) |record| {
-            allocator.free(record.source_key);
-            allocator.free(record.target_key);
-            allocator.free(record.evidence_basis);
-            allocator.free(record.provider_name);
-            allocator.free(record.provider_input_identity);
-            for (record.caveats) |caveat| allocator.free(caveat);
-            allocator.free(record.caveats);
-            allocator.free(record.sort_key);
-        }
+        for (self.records) |record| record.deinit(allocator);
         allocator.free(self.records);
         for (self.caveats) |caveat| allocator.free(caveat);
         allocator.free(self.caveats);

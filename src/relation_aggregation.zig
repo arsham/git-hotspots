@@ -467,16 +467,7 @@ fn deinitProviderReports(allocator: std.mem.Allocator, reports: []model.Relation
 }
 
 fn deinitRelationRecords(allocator: std.mem.Allocator, records: []model.RelationRecord) void {
-    for (records) |record| {
-        allocator.free(record.source_key);
-        allocator.free(record.target_key);
-        allocator.free(record.evidence_basis);
-        allocator.free(record.provider_name);
-        allocator.free(record.provider_input_identity);
-        deinitStringList(allocator, record.caveats);
-        allocator.free(record.caveats);
-        allocator.free(record.sort_key);
-    }
+    for (records) |record| record.deinit(allocator);
 }
 
 fn deinitStringList(allocator: std.mem.Allocator, strings: []const []const u8) void {
