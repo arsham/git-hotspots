@@ -378,18 +378,27 @@ fn appendRelationRecord(
     try mergeCaveatsList(allocator, &caveats, relation.caveats);
     try mergeCaveatsList(allocator, &caveats, relation.provider.caveats);
 
-    try records.append(allocator, .{
+    const evidence_basis = try allocator.dupe(u8, relation.evidence_basis);
+    errdefer allocator.free(evidence_basis);
+    const provider_name = try allocator.dupe(u8, relation.provider.name);
+    errdefer allocator.free(provider_name);
+    const provider_input_identity = try allocator.dupe(u8, relation.provider.input.identity);
+    errdefer allocator.free(provider_input_identity);
+    try records.ensureUnusedCapacity(allocator, 1);
+    const owned_caveats = try caveats.toOwnedSlice(allocator);
+
+    records.appendAssumeCapacity(.{
         .kind = relation.kind,
         .direction = relation.direction,
         .source_key = source_key,
         .target_key = target_key,
-        .evidence_basis = try allocator.dupe(u8, relation.evidence_basis),
-        .provider_name = try allocator.dupe(u8, relation.provider.name),
-        .provider_input_identity = try allocator.dupe(u8, relation.provider.input.identity),
+        .evidence_basis = evidence_basis,
+        .provider_name = provider_name,
+        .provider_input_identity = provider_input_identity,
         .freshness = relation.freshness,
         .failure = relation.failure,
         .confidence = relation.confidence,
-        .caveats = try caveats.toOwnedSlice(allocator),
+        .caveats = owned_caveats,
         .sort_key = sort_key,
     });
     return false;
@@ -729,6 +738,26 @@ test "relation aggregation records filtered scope and no provider success cases"
     try std.testing.expectEqual(@as(usize, 0), report.records.len);
     try std.testing.expect(reportContainsCaveat(report, "filtered retained hotspot scope"));
     try std.testing.expect(reportContainsCaveat(report, "non-ok evidence"));
+}
+
+fn checkNewRelationRecord(allocator: std.mem.Allocator) !void {
+    var records: std.ArrayList(model.RelationRecord) = .empty;
+    defer {
+        deinitRelationRecords(allocator, records.items);
+        records.deinit(allocator);
+    }
+    const candidate = relationCandidateFixture(&.{"candidate caveat"});
+    try std.testing.expectEqual(false, (try appendRelationRecord(allocator, &records, candidate, 8)).?);
+    try std.testing.expectEqual(@as(usize, 1), records.items.len);
+    try std.testing.expectEqualStrings(candidate.evidence_basis, records.items[0].evidence_basis);
+    try std.testing.expectEqualStrings(candidate.provider.name, records.items[0].provider_name);
+    try std.testing.expectEqualStrings(candidate.provider.input.identity, records.items[0].provider_input_identity);
+    try containsCaveat(records.items[0].caveats, "candidate caveat");
+    try containsCaveat(records.items[0].caveats, "provider caveat");
+}
+
+test "new relation record owns allocations on success and failure" {
+    try std.testing.checkAllAllocationFailures(std.testing.allocator, checkNewRelationRecord, .{});
 }
 
 test "relation aggregation merges duplicate candidate caveats across passes" {
