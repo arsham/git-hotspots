@@ -30,6 +30,18 @@ const kind_order = [_]provider.RelationKind{
     .unresolved,
 };
 
+comptime {
+    for (@typeInfo(provider.RelationKind).@"enum".field_names) |name| {
+        var count: usize = 0;
+        for (kind_order) |kind| {
+            if (kind == @field(provider.RelationKind, name)) count += 1;
+        }
+        if (count != 1) {
+            @compileError(std.fmt.comptimePrint("kind_order must contain RelationKind.{s} exactly once (found {d})", .{ name, count }));
+        }
+    }
+}
+
 pub fn renderTable(writer: anytype, report: model.RelationAggregationReport, shown: usize) !void {
     if (report.records.len == 0) return;
     const summary = summarize(report, shown);
