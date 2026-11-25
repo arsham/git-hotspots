@@ -104,6 +104,7 @@ pub fn build(
     std.mem.sort(model.RelationProviderReport, providers.items, {}, lessProviderReport);
     std.mem.sort(model.RelationRecord, records.items, {}, lessRelationRecord);
 
+    const owned = try takeReportLists(allocator, &providers, &records, &caveats);
     return .{
         .candidate_file_count = candidates.len,
         .retained_candidate_file_count = retained_file_count,
@@ -111,8 +112,38 @@ pub fn build(
         .relation_record_bound = options.max_relation_records,
         .relation_record_bound_exceeded = relation_bound_exceeded,
         .omitted_record_count = omitted_record_count,
-        .providers = try providers.toOwnedSlice(allocator),
-        .records = try records.toOwnedSlice(allocator),
+        .providers = owned.providers,
+        .records = owned.records,
+        .caveats = owned.caveats,
+    };
+}
+
+const OwnedReportLists = struct {
+    providers: []model.RelationProviderReport,
+    records: []model.RelationRecord,
+    caveats: [][]const u8,
+};
+
+// On failure, transferred slices are freed here; the caller still owns the lists.
+fn takeReportLists(
+    allocator: std.mem.Allocator,
+    providers: *std.ArrayList(model.RelationProviderReport),
+    records: *std.ArrayList(model.RelationRecord),
+    caveats: *std.ArrayList([]const u8),
+) !OwnedReportLists {
+    const owned_providers = try providers.toOwnedSlice(allocator);
+    errdefer {
+        deinitProviderReports(allocator, owned_providers);
+        allocator.free(owned_providers);
+    }
+    const owned_records = try records.toOwnedSlice(allocator);
+    errdefer {
+        deinitRelationRecords(allocator, owned_records);
+        allocator.free(owned_records);
+    }
+    return .{
+        .providers = owned_providers,
+        .records = owned_records,
         .caveats = try caveats.toOwnedSlice(allocator),
     };
 }
@@ -742,6 +773,67 @@ test "relation aggregation records filtered scope and no provider success cases"
     try std.testing.expectEqual(@as(usize, 0), report.records.len);
     try std.testing.expect(reportContainsCaveat(report, "filtered retained hotspot scope"));
     try std.testing.expect(reportContainsCaveat(report, "non-ok evidence"));
+}
+
+fn checkReportTransfers(fail_transfer: ?usize) !void {
+    var failing = std.testing.FailingAllocator.init(std.testing.allocator, .{});
+    const allocator = failing.allocator();
+    var providers: std.ArrayList(model.RelationProviderReport) = .empty;
+    defer {
+        deinitProviderReports(allocator, providers.items);
+        providers.deinit(allocator);
+    }
+    var records: std.ArrayList(model.RelationRecord) = .empty;
+    defer {
+        deinitRelationRecords(allocator, records.items);
+        records.deinit(allocator);
+    }
+    var caveats: std.ArrayList([]const u8) = .empty;
+    defer {
+        deinitStringList(allocator, caveats.items);
+        caveats.deinit(allocator);
+    }
+    try appendInvalidPathProviderReport(allocator, &providers, .{ .path = "pkg/app.py", .parent_rank = 1 });
+    _ = try appendRelationRecord(allocator, &records, relationCandidateFixture(&.{"record caveat"}), 8);
+    try appendOwnedCaveat(allocator, &caveats, "report caveat");
+
+    // Force each toOwnedSlice to allocate, so each transfer can fail independently.
+    failing.resize_fail_index = failing.resize_index;
+    if (fail_transfer) |index| failing.fail_index = failing.alloc_index + index;
+    const owned = takeReportLists(allocator, &providers, &records, &caveats) catch |err| {
+        try std.testing.expectEqual(error.OutOfMemory, err);
+        const index = fail_transfer orelse return error.TestUnexpectedResult;
+        try std.testing.expect(failing.has_induced_failure);
+        try std.testing.expectEqual(@as(usize, if (index == 0) 1 else 0), providers.items.len);
+        try std.testing.expectEqual(@as(usize, if (index <= 1) 1 else 0), records.items.len);
+        try std.testing.expectEqual(@as(usize, 1), caveats.items.len);
+        return;
+    };
+    const report: model.RelationAggregationReport = .{
+        .candidate_file_count = 1,
+        .retained_candidate_file_count = 1,
+        .current_symbol_candidate_count = 0,
+        .relation_record_bound = 8,
+        .relation_record_bound_exceeded = false,
+        .omitted_record_count = 0,
+        .providers = owned.providers,
+        .records = owned.records,
+        .caveats = owned.caveats,
+    };
+    defer report.deinit(allocator);
+    try std.testing.expectEqual(@as(?usize, null), fail_transfer);
+    try std.testing.expectEqual(@as(usize, 1), report.providers.len);
+    try std.testing.expectEqualStrings("pkg/app.py", report.providers[0].file_path);
+    try std.testing.expectEqual(@as(usize, 1), report.records.len);
+    try containsCaveat(report.records[0].caveats, "record caveat");
+    try containsCaveat(report.caveats, "report caveat");
+}
+
+test "report transfers clean up after each allocation failure and on success" {
+    try checkReportTransfers(0);
+    try checkReportTransfers(1);
+    try checkReportTransfers(2);
+    try checkReportTransfers(null);
 }
 
 fn checkProviderInsertion(allocator: std.mem.Allocator, invalid: bool) !void {
