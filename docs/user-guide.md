@@ -1,7 +1,7 @@
 # git-hotspots user guide
 
 This guide shows how to learn `git-hotspots` from a source checkout. The
-current alpha is local-first and source-buildable. Local Linux binary and Arch
+source release is local-first and source-buildable. Local Linux binary and Arch
 packaged dogfood files exist for unpublished use; source builds remain the
 public default until packages are published.
 
@@ -109,7 +109,7 @@ or timing fields to table, JSON, or Markdown reports.
 
 ## Scope, include, and exclude filters
 
-Omitted `--scope` is the same as `--scope project` during the alpha. Project
+Omitted `--scope` is the same as `--scope project`. Project
 scope excludes these literal repo-root prefixes before scoring:
 
 ```text
@@ -732,7 +732,7 @@ means files changed in the same commits; it is not dependency analysis.
 
 ## Privacy and local-first caveats
 
-Runtime behaviour stays local-first by default. The alpha reads local Git
+Runtime behaviour stays local-first by default. The CLI reads local Git
 history and does not fetch, pull, push, upload source, contact remotes, emit
 telemetry, or rely on runtime AI judgement for hotspot truth.
 
@@ -774,7 +774,7 @@ the tool does not silently fetch more history.
 ## Related documents
 
 - [Documentation index](README.md) for guides and evidence records.
-- `README.md` for the project overview and alpha status.
+- `README.md` for the project overview and release status.
 - `man/git-hotspots.1` for a source-controlled manual page.
 - `docs/developer-guide.md` for contributor-facing boundaries and validation.
 - `CONTRIBUTING.md` for the expected pre-PR workflow.

@@ -1,9 +1,9 @@
 # Contributing
 
-Thanks for your interest in `git-hotspots`. This repository is in a narrow
-public alpha, so issues and small focused pull requests are welcome.
+Thanks for your interest in `git-hotspots`. Issues and small focused pull
+requests are welcome for the source release.
 
-## Alpha contribution posture
+## Contribution posture
 
 - Open an issue for bugs, confusing output, missing docs, or focused feature
   proposals.
@@ -62,7 +62,7 @@ Avoid claims that the tool predicts bugs, assigns objective code-quality
 ratings, scores technical debt, ranks developers, judges maintainers, measures
 productivity, or uses AI/LLM judgement as product truth.
 
-During alpha, do not rely on long-term API or report-schema stability beyond
+Do not rely on long-term API or report-schema stability beyond
 what an accepted issue or feature explicitly covers.
 
 ## Architecture guide

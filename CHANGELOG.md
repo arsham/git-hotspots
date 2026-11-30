@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.1.0
 
 - Save investigation defaults in optional user and project settings, with
   environment and CLI overrides and locally installed editor schemas.
@@ -57,7 +57,7 @@ Highlights include:
 ### Usage notes
 
 - At alpha.5 preparation, source builds used Zig 0.16.0 and changes were
-  checked with `zig build validate`. See Unreleased above for the current Zig
+  checked with `zig build validate`. See v0.1.0 above for the current Zig
   version.
 - Use `--repo`, `--scope`, `--include-prefix`, and `--exclude-prefix` to choose
   the local evidence universe before scoring.

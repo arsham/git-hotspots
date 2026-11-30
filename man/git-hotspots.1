@@ -19,7 +19,7 @@ investigation prompts. Hotspots are prompts from local Git-history evidence, not
 bug predictions, developer rankings, maintainer judgement, productivity
 analytics, or objective code-quality scores.
 .PP
-Runtime defaults are local-first. The alpha reads local Git history and never
+Runtime defaults are local-first. The CLI reads local Git history and never
 fetches, pushes, uploads source, contacts remotes, or emits telemetry.
 .SH SETTINGS
 Sources are applied in order: built-in defaults, user settings, project
@@ -95,7 +95,7 @@ history limitations before drawing conclusions. Empty results exit 0,
 settings or local evidence failures exit 1, and CLI misuse exits 2.
 .TP
 .BI --scope " all|project"
-Select the evidence universe. The alpha default is
+Select the evidence universe. The default is
 .B project,
 which excludes the literal repo-root prefixes
 .BR .flow/ ,
@@ -229,7 +229,7 @@ Reports may include caveats for shallow history, partial or promisor history,
 dirty worktrees, binary or non-text churn, large commits, rename lineage,
 scope-partial lineage, and paths deleted or missing at HEAD.
 .SH PRIVACY AND LOCAL-FIRST CAVEATS
-Runtime defaults are local-first. The alpha does not fetch more history, contact
+Runtime defaults are local-first. The CLI does not fetch more history, contact
 remotes, upload source, emit telemetry, or rely on runtime AI judgement for
 hotspot truth.
 .PP

@@ -11,9 +11,10 @@ runtime authority.
 
 ## Status
 
-This is a source-buildable public alpha, not a stable release. The packaged
-binaries and local Linux dogfood tooling are unpublished; source builds are the
-public way to try it.
+This is a source-buildable release. Long-term API and report-schema stability
+is not guaranteed beyond what an accepted issue or feature explicitly covers.
+The packaged binaries and local Linux dogfood tooling are unpublished. Build
+from source to try it.
 
 ## Quickstart
 

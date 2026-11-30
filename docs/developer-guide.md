@@ -3,7 +3,9 @@
 This guide records the small repo-local boundaries contributors should preserve
 while changing documentation, help text, validation, or implementation code.
 Keep `README.md` and `CONTRIBUTING.md` concise entry points, and put deeper
-usage or contributor detail here or in `docs/user-guide.md`.
+usage or contributor detail here or in `docs/user-guide.md`. Long-term API and
+report-schema stability is not guaranteed beyond what an accepted issue or
+feature explicitly covers.
 
 For other guides and evidence records, see the [documentation index](README.md).
 

@@ -1116,7 +1116,8 @@ license_version_checks() {
   grep -q 'Apache License, Version 2.0' README.md || return 1
   grep -q 'Zig `0.17.1`' README.md || return 1
   grep -q 'zig build validate' CONTRIBUTING.md || return 1
-  grep -q 'public alpha' CONTRIBUTING.md || return 1
+  grep -Fq 'source release' CONTRIBUTING.md || return 1
+  grep -Fq 'long-term API or report-schema stability' CONTRIBUTING.md || return 1
   "$EXE" --version | grep -Eq '^git-hotspots [0-9]+\.[0-9]+\.[0-9]+([-][0-9A-Za-z.-]+)?$' || return 1
   ! grep -R '0\.0\.0-spike' README.md CONTRIBUTING.md src fixtures/expected tests tools build.zig >/dev/null 2>&1 || return 1
 }
