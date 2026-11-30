@@ -36,7 +36,7 @@ GIT_HOTSPOTS_VERSION=$VERSION zig build -Doptimize=ReleaseSafe -p "$INSTALL_PREF
 
 install -Dm755 "$INSTALL_PREFIX/bin/git-hotspots" "$STAGE_DIR/$NAME/git-hotspots"
 install -Dm644 LICENSE "$STAGE_DIR/$NAME/LICENSE"
-install -Dm644 README.md "$STAGE_DIR/$NAME/README.md"
+install -Dm644 packaging/README-linux.md "$STAGE_DIR/$NAME/README.md"
 install -Dm644 man/git-hotspots.1 "$STAGE_DIR/$NAME/man/git-hotspots.1"
 for schema in common user project; do
   install -Dm644 "$INSTALL_PREFIX/share/git-hotspots/schemas/$schema.schema.json" \

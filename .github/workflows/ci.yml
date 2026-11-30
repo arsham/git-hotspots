@@ -24,3 +24,32 @@ jobs:
 
       - name: Run full validation and provider proof aggregate
         run: zig build validate-all
+
+  archive-smoke:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Set up Zig
+        uses: mlugg/setup-zig@v2
+        with:
+          version: 0.17.1
+
+      - name: Build and smoke-test an exported archive
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = x86_64
+          export_dir=$(mktemp -d "$RUNNER_TEMP/git-hotspots-export.XXXXXXXX")
+          git archive HEAD | tar -x -C "$export_dir"
+          cd "$export_dir"
+          export GIT_HOTSPOTS_VERSION=0.0.0-ci.1
+          test "$(sh tools/resolve-version.sh --release)" = "$GIT_HOTSPOTS_VERSION"
+          sh tools/release-linux.sh
+          sh tests/archive-smoke.sh \
+            "dist/git-hotspots-${GIT_HOTSPOTS_VERSION}-linux-x86_64.tar.gz" \
+            "$GIT_HOTSPOTS_VERSION"

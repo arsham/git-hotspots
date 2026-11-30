@@ -12,6 +12,7 @@ current behaviour.
 - For current checks, use the [validation ladder](developer-guide.md#validation-ladder).
   For earlier results, see [real-repository validation](real-repo-validation.md)
   and [packaging smoke evidence](packaging-smoke-evidence.md).
+- [Build and review a release archive](release-workflow.md).
 - The [alpha.5 tag checklist](release-tag-checklist.md) records that release's
   preparation; it is not a runbook for the next release.
 

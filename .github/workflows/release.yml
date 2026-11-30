@@ -1,0 +1,70 @@
+name: Release archive build
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+jobs:
+  archive:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out tagged commit
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Set up Zig
+        uses: mlugg/setup-zig@v2
+        with:
+          version: 0.17.1
+
+      - name: Validate tag and checkout
+        id: release
+        shell: bash
+        env:
+          EVENT_REF: ${{ github.ref }}
+          EVENT_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          unset GIT_HOTSPOTS_VERSION
+          test "$(uname -m)" = x86_64
+          case "$EVENT_REF" in refs/tags/v*) ;; *) echo 'Expected a v-prefixed tag' >&2; exit 1 ;; esac
+          tag=${EVENT_REF#refs/tags/}
+          version=${tag#v}
+          test "$(git rev-parse --verify "refs/tags/${tag}^{commit}")" = "$(git rev-parse HEAD)"
+          test "$(git rev-parse --verify "${EVENT_SHA}^{commit}")" = "$(git rev-parse HEAD)"
+          test -z "$(git status --porcelain --untracked-files=normal)"
+          test "$(sh tools/resolve-version.sh --release)" = "$version"
+          printf 'version=%s\n' "$version" >> "$GITHUB_OUTPUT"
+
+      - name: Run full validation and provider proof aggregate
+        run: |
+          unset GIT_HOTSPOTS_VERSION
+          zig build validate-all
+
+      - name: Build and smoke-test archive
+        shell: bash
+        env:
+          VERSION: ${{ steps.release.outputs.version }}
+          EVENT_REF: ${{ github.ref }}
+          EVENT_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          unset GIT_HOTSPOTS_VERSION
+          test "$(git rev-parse --verify "${EVENT_REF}^{commit}")" = "$(git rev-parse HEAD)"
+          test "$(git rev-parse --verify "${EVENT_SHA}^{commit}")" = "$(git rev-parse HEAD)"
+          test -z "$(git status --porcelain --untracked-files=normal)"
+          test "$(sh tools/resolve-version.sh --release)" = "$VERSION"
+          sh tools/release-linux.sh
+          sh tests/archive-smoke.sh "dist/git-hotspots-${VERSION}-linux-x86_64.tar.gz" "$VERSION"
+
+      - name: Upload tested archive
+        uses: actions/upload-artifact@v4
+        with:
+          name: git-hotspots-${{ steps.release.outputs.version }}-linux-x86_64
+          path: dist/git-hotspots-${{ steps.release.outputs.version }}-linux-x86_64.tar.gz
+          if-no-files-found: error
