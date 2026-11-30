@@ -1,19 +1,25 @@
 # Changelog
 
-## v0.1.0-alpha.5 draft
+## Unreleased
 
-Release tagging, package publication, and release uploads are intentionally out
-of scope for this draft.
+- Save investigation defaults in optional user and project settings, with
+  environment and CLI overrides and locally installed editor schemas.
+- Define project modules and investigate activity with `--modules` and
+  `--module`. Reports rank by distinct commits, support table and JSON, and
+  keep unmapped activity separate.
+- Build with Zig 0.17.1, the currently validated Zig version. Build and local
+  packaging versions now use a shared resolver: development builds identify
+  the commit and dirty state when available, while release packaging requires
+  a clean exact tag or explicit version.
 
-### Release notes draft
+## v0.1.0-alpha.5
 
-This draft describes the v0.1.0-alpha.5 public alpha work for later release
-preparation. `git-hotspots` remains a deterministic, local-first CLI that turns
-local Git history into evidence for investigation. Reports are prompts for human
-review, not bug predictions, objective code-quality ratings, ownership analysis,
-dependency-truth claims, or complete call-graph semantics.
+This alpha is a deterministic, local-first CLI that turns local Git history
+into evidence for investigation. Reports are prompts for human review, not bug
+predictions, objective code-quality ratings, ownership analysis, dependency
+truth, or complete call-graph semantics.
 
-Implemented work covered by this draft includes:
+Highlights include:
 
 - File-level hotspot evidence from local Git history, including churn, change
   frequency, recency, co-change context, Git-detected rename lineage, file scale
@@ -50,8 +56,9 @@ Implemented work covered by this draft includes:
 
 ### Usage notes
 
-- Build from source with Zig 0.16.0, then run `zig build validate` before
-  sharing changes.
+- At alpha.5 preparation, source builds used Zig 0.16.0 and changes were
+  checked with `zig build validate`. See Unreleased above for the current Zig
+  version.
 - Use `--repo`, `--scope`, `--include-prefix`, and `--exclude-prefix` to choose
   the local evidence universe before scoring.
 - Use `--symbols`, `--symbol-line-history`, `--historical-symbols`, and
@@ -60,9 +67,3 @@ Implemented work covered by this draft includes:
 - Treat provider and relationship sections as evidence with provenance and
   caveats. Do not treat them as runtime AI judgement, dependency analysis, or
   semantic ownership.
-
-### Release preparation notes
-
-- Version surfaces are aligned for v0.1.0-alpha.5 before release validation.
-- Do not create or push tags, publish packages, upload release artefacts, or
-  create a hosted release from this draft alone.

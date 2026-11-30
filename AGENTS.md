@@ -24,6 +24,13 @@
   `docs/user-guide.md`, `docs/developer-guide.md`, and `man/git-hotspots.1`
   together.
 
+## Local project memory
+
+- In checkouts explicitly opted in to local project memory, use
+  `project-memory` to read `.pi/memory/core.md` before substantive work unless
+  its current contents are already in context. Other checkouts do not need
+  memory storage.
+
 ## Working style
 
 - For implementation features, include real-repository smoke validation once an

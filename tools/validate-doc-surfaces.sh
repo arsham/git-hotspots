@@ -165,8 +165,8 @@
   ! grep -Eq 'dogfood|tools/release-linux\.sh|packaging/aur|makepkg|pacman|pkg\.tar' man/git-hotspots.1 || exit 1
 
   grep -Fq 'docs/user-guide.md' README.md || exit 1
-  grep -Fq 'docs/historical-symbol-fixture-realism-matrix.md' README.md || exit 1
-  grep -Fq 'Provider capability claims are summarised' README.md || exit 1
+  grep -Fq 'docs/user-guide.md#provider-capability-matrix' README.md || exit 1
+  grep -Fq '## Quickstart' README.md || exit 1
 
   grep -Fq 'Fallback hunk pressure' docs/historical-symbol-fixture-realism-matrix.md || exit 1
   grep -Fq 'fallback row count separate from fallback hunk pressure' docs/historical-symbol-fixture-realism-matrix.md || exit 1
@@ -180,20 +180,9 @@
   grep -Fq '| `unavailable` | no | no historical blob fixture currently exercises unavailable provider input |' docs/historical-provider-state-fixture-gap-audit.md || exit 1
   grep -Fq 'Keep the deterministic `failed` fixture in this slice' docs/historical-provider-state-fixture-gap-audit.md || exit 1
   grep -Fq 'wall-clock timeout fixtures or environment-dependent missing-provider' docs/historical-provider-state-fixture-gap-audit.md || exit 1
-  grep -Fq 'Zig, Go, Python, JavaScript, Lua, Rust, TypeScript, and' README.md || exit 1
-  grep -Fq 'retained ranked-file candidates in Zig' README.md || exit 1
-  grep -Fq 'For a focused historical-symbol and relationship workflow' README.md || exit 1
-  grep -Fq 'Use `--explain` before sharing a provider-heavy report' README.md || exit 1
-  grep -Fq 'historical attribution does not' README.md || exit 1
-  grep -Fq 'relationship caveat glossary' README.md || exit 1
-  grep -Fq 'caveat table covering' README.md || exit 1
-  grep -Fq 'syntax proof' README.md || exit 1
-  grep -Fq 'external-string endpoints' README.md || exit 1
-  grep -Fq 'emitted=15 kinds=contains:8,reference:2,call:1,import_include:1,unknown:2,unresolved:1' README.md || exit 1
-  grep -Fq 'human_display_sample_omitted=9' README.md || exit 1
-  grep -Fq 'Invalid CLI combinations exit 2' README.md || exit 1
-  grep -Fq 'Local Linux dogfood packaging' README.md || exit 1
-  grep -Fq 'tools/release-linux.sh' README.md || exit 1
+  grep -Fq '## Large repository recipes' docs/user-guide.md || exit 1
+  grep -Fq '## Local Linux dogfood package path' docs/user-guide.md || exit 1
+  grep -Fq '## Reading reports' docs/user-guide.md || exit 1
   grep -Fq 'man/git-hotspots.1' README.md || exit 1
   grep -Fq 'docs/developer-guide.md' README.md || exit 1
   grep -Fq 'docs/developer-guide.md' CONTRIBUTING.md || exit 1

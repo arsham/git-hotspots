@@ -287,7 +287,10 @@ Use `--inspect PATH` for one exact repo-relative file within the selected scope:
 
 Inspect keeps the file-level Git-history row and records the row rank in the
 full scoped evidence universe. It does not rescore, bypass scope filters, or
-combine with `--limit`.
+combine with `--limit`. An accepted in-scope Git rename alias may resolve to the
+canonical current path. Use the Git-style `\t` escape for a tab in a path, for
+example `--inspect 'weird/tab\tname.txt'`; literal control characters are
+invalid.
 
 ### Add current symbols
 
@@ -308,6 +311,8 @@ and TSX. Provider evidence is current-only enrichment. It does not change score,
 rank, confidence, co-change evidence, Git rename lineage, scope, or inclusion
 and exclusion decisions.
 
+### Provider capability matrix
+
 Provider capability summary:
 
 | Language lane | Current symbols | Current-line history | Historical symbols | Public relationships |
@@ -321,6 +326,20 @@ Provider capability summary:
 | TypeScript `.ts`, `.mts`, `.cts` | supported | supported | supported with revision-local provider fallback | supported by `tree-sitter-typescript-relations` |
 | TSX `.tsx` | supported | supported | supported with revision-local provider fallback | supported by `tree-sitter-tsx-relations` |
 | Other current files | unsupported fallback | unsupported | file-level fallback only when retained | unsupported |
+
+Detailed provider capability matrix (evidence and explicit boundaries):
+
+| Language lane             | Inspected paths                        | `--symbols` provider     | `--symbols` evidence                                             | `--symbol-line-history` evidence               | `--historical-symbols` evidence                                                        | `--symbol-relationships` evidence                                | Explicit boundary                                                                                                                                                    |
+| ------------------------- | -------------------------------------- | ------------------------ | ---------------------------------------------------------------- | ---------------------------------------------- | -------------------------------------------------------------------------------------- | ---------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Zig                       | `.zig`                                 | `tree-sitter-zig`        | current working-tree symbols for the matched file                | current-line Git evidence for HEAD line ranges | revision-local hunk attribution through `tree-sitter-zig` when parsing succeeds        | public opt-in `tree-sitter-zig-relations` syntax evidence        | no packages, build graph, comptime, generated-code truth, dependencies, semantic moves, true semantic lineage, scoring, or ownership claims                          |
+| Go                        | `.go`                                  | `tree-sitter-go`         | current working-tree symbols for the matched file                | current-line Git evidence for HEAD line ranges | revision-local hunk attribution through `tree-sitter-go` when parsing succeeds         | public opt-in `tree-sitter-go-relations` syntax evidence         | no packages, modules, build tags, cgo, dependency graphs, method-set or interface semantics, true semantic lineage, scoring, or ownership claims                     |
+| Python                    | `.py`                                  | `tree-sitter-python`     | current working-tree symbols for the matched file                | current-line Git evidence for HEAD line ranges | revision-local hunk attribution through `tree-sitter-python` when parsing succeeds     | public opt-in `tree-sitter-python-relations` syntax evidence     | no imports, packages, virtual environments, dependency graphs, generated-source policy, call-graph truth, scoring, or ownership claims                               |
+| JavaScript                | `.js`, `.mjs`, `.cjs`, admitted `.jsx` | `tree-sitter-javascript` | current working-tree symbols for the matched file                | current-line Git evidence for HEAD line ranges | revision-local hunk attribution through `tree-sitter-javascript` when parsing succeeds | public opt-in `tree-sitter-javascript-relations` syntax evidence | no Node, packages, workspaces, module resolution, TypeScript, TSX, dependency graphs, call-graph truth, scoring, or ownership claims                                 |
+| Lua                       | `.lua`                                 | `tree-sitter-lua`        | current working-tree symbols for the matched file                | current-line Git evidence for HEAD line ranges | revision-local hunk attribution through `tree-sitter-lua` when parsing succeeds        | public opt-in `tree-sitter-lua-relations` syntax evidence        | no package, require, runtime module resolution, metatables, dynamic table keys, dependency graphs, runtime execution, scoring, or ownership claims                   |
+| Rust                      | `.rs`                                  | `tree-sitter-rust`       | current working-tree symbols for the matched file                | current-line Git evidence for HEAD line ranges | revision-local hunk attribution through `tree-sitter-rust` when parsing succeeds       | public opt-in `tree-sitter-rust-relations` syntax evidence       | no Cargo, crates, module resolution, macro expansion output, cfg feature selection, type checking, dependency graphs, call-graph truth, scoring, or ownership claims |
+| TypeScript                | `.ts`, `.mts`, `.cts`                  | `tree-sitter-typescript` | current working-tree symbols for the matched file                | current-line Git evidence for HEAD line ranges | revision-local hunk attribution through `tree-sitter-typescript` when parsing succeeds | public opt-in `tree-sitter-typescript-relations` syntax evidence | no packages, workspaces, tsconfig, module resolution, type checking, dependency graphs, cache, call-graph truth, scoring, or ownership claims                        |
+| TSX                       | `.tsx`                                 | `tree-sitter-tsx`        | current working-tree symbols for the matched file                | current-line Git evidence for HEAD line ranges | revision-local hunk attribution through `tree-sitter-tsx` when parsing succeeds        | public opt-in `tree-sitter-tsx-relations` syntax evidence        | no React, DOM, packages, type analysis, dependency graphs, cache, call-graph truth, scoring, or ownership claims                                                     |
+| Unsupported current files | all other paths                        | unsupported fallback     | provider reports `unsupported` and keeps inspected file evidence | no current-line evidence                       | file-level fallback only when retained by historical attribution                       | unsupported                                                      | no parser diagnostics, source snippets, parsed symbols, relationship support, or scoring claims                                                                      |
 
 Rust support is syntax-only for the inspected `.rs` file. It does not evaluate
 Cargo metadata, crates, module resolution, macro expansion output, cfg or
@@ -669,7 +688,33 @@ contributor rules for keeping capability claims validation-owned, while
 `docs/provider-symbol-evidence-contract.md` and
 `docs/symbol-relationship-architecture.md` describe lower-level contracts.
 
+## Large repository recipes
+
+For an exploratory recent run, bound history by revision and enable progress:
+
+```sh
+./zig-out/bin/git-hotspots --repo . --scope project --since HEAD~500 --progress --limit 20 --format markdown
+```
+
+For a source-focused pass, combine a literal prefix with a bounded range:
+
+```sh
+./zig-out/bin/git-hotspots --repo . --include-prefix src/ --since HEAD~1000 --limit 20 --format markdown
+```
+
+These views are not more correct than full history. Without `--since`, the tool
+analyses the selected reachable local history; use `--scope all` to include
+paths excluded by the project preset.
+
 ## Reading reports
+
+Run `git-hotspots --explain` for the static scoring contract. The score adds
+frequency (`change_count * 10`), churn (`min((additions + deletions) / 25,
+40)`), recency (20 at the selected HEAD timestamp, decaying by age in days to
+0), and co-change (`min(cochange_total * 2, 20)`). Confidence is high for at
+least three changes without caveats, medium for at least two, and low otherwise.
+Caveats include shallow or partial history, dirty worktrees, binary or non-text
+churn, large commits, rename lineage, scope-partial lineage, and deleted paths.
 
 Reports include:
 
@@ -706,6 +751,8 @@ the tool does not silently fetch more history.
   requesting relationship evidence.
 - `error: --format accepts one value`: use `--format table`, `--format json`,
   or `--format markdown`.
+- Invalid CLI combinations exit 2 with concise diagnostics on stderr. Help and
+  `-h` are standalone, repository-independent option references.
 - Missing values such as `--repo`, `--limit`, `--since`, `--include-prefix`,
   `--exclude-prefix`, or `--inspect` produce flag-specific diagnostics with a
   valid command shape. Run `git-hotspots --help` for the full option reference.

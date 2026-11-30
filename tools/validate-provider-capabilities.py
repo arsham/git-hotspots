@@ -33,14 +33,24 @@ readme_rows = [
     '| TSX | `.tsx` | `tree-sitter-tsx` | current working-tree symbols for the matched file | current-line Git evidence for HEAD line ranges | revision-local hunk attribution through `tree-sitter-tsx` when parsing succeeds | public opt-in `tree-sitter-tsx-relations` syntax evidence | no React, DOM, packages, type analysis, dependency graphs, cache, call-graph truth, scoring, or ownership claims |',
     '| Unsupported current files | all other paths | unsupported fallback | provider reports `unsupported` and keeps inspected file evidence | no current-line evidence | file-level fallback only when retained by historical attribution | unsupported | no parser diagnostics, source snippets, parsed symbols, relationship support, or scoring claims |',
 ]
-for row in readme_rows:
-    check(row in readme, f'README capability row missing: {row}')
+def table_rows(text: str) -> set:
+    return {
+        tuple(cell.strip() for cell in line.strip().strip('|').split('|'))
+        for line in text.splitlines() if line.strip().startswith('|')
+    }
 
+
+for row in readme_rows:
+    cells = tuple(cell.strip() for cell in row.strip('|').split('|'))
+    check(cells in table_rows(user_guide), f'user guide capability row missing: {row}')
+
+check('docs/user-guide.md#provider-capability-matrix' in readme,
+      'README provider capability link missing')
 explain_rows = [row.replace('`', '') for row in readme_rows]
 for row in explain_rows:
     check(row in explain, f'explain capability row missing: {row}')
 
-for text, label in ((readme, 'README'), (explain, 'explain')):
+for text, label in ((user_guide, 'user guide'), (explain, 'explain')):
     normalized_text = text.replace('`', '')
     check('Provider capability matrix' in text, f'{label} matrix heading missing')
     check('current-line Git evidence for HEAD line ranges' in text, f'{label} current-line basis missing')

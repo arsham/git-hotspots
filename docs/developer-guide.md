@@ -137,10 +137,11 @@ calls, identifying ownership, or judging code quality.
 
 Capability documentation has one direction of travel:
 
-- `README.md` gives the visitor-facing summary.
-- `docs/user-guide.md` owns the user-facing provider capability summary,
-  historical-symbol caveat glossary, relationship caveat glossary, provider
-  caveat table, and combined evidence workflow.
+- `README.md` gives the visitor-facing summary and links to the guide.
+- `docs/user-guide.md` owns the detailed provider capability matrix and
+  summary, historical-symbol caveat glossary, relationship caveat glossary,
+  provider caveat table, and combined evidence workflow. The matrix retains the
+  per-lane paths, provider evidence and boundaries checked against `--explain`.
 - `man/git-hotspots.1` mirrors command-facing behaviour and must stay concise.
 - `docs/provider-symbol-evidence-contract.md`,
   `docs/historical-symbol-attribution-architecture.md`, and

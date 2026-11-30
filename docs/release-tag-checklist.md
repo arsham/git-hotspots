@@ -13,8 +13,9 @@ Any further release action requires a fresh operator decision and approval.
 - Target commit: resolve at approval time with `git rev-parse HEAD` after the
   cleaned release-readiness commits are pushed and before any tag is created.
 - Target summary: the approved `master` `HEAD` at release-approval time.
-- Version metadata: `src/version.zig` reports `0.1.0-alpha.5`.
-- Release notes: `CHANGELOG.md` has the `v0.1.0-alpha.5 draft` section.
+- Version metadata at preparation: `src/version.zig` reported `0.1.0-alpha.5`.
+- Release notes at preparation were drafted in `CHANGELOG.md`; they now appear
+  under [v0.1.0-alpha.5](../CHANGELOG.md#v010-alpha5).
 - Validation evidence: `docs/packaging-smoke-evidence.md` records the
   2026-05-29 release-readiness and packaging smoke validation.
 
