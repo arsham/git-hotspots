@@ -16,10 +16,12 @@ using version `0.0.0-ci.1`; it does not upload a release asset.
 `.github/workflows/release.yml` declares validation and archive upload on pushes
 of `v*` tags, not publication. Both archive jobs install `qemu-user` and run
 native and QEMU Nehalem CPU startup checks on the extracted binary. Nehalem
-provides x86-64-v2 features for the runner's glibc but lacks AVX; this is a
-startup smoke test, not a complete CPU or glibc compatibility guarantee. The
-x86_64 release build uses Zig 0.17.1's baseline CPU, including when consumed by
-the Arch package script; aarch64 and normal development builds are unchanged.
+provides x86-64-v2 features for the runner's glibc but lacks AVX. The runner's
+userspace must also run under Nehalem; both archive jobs use `ubuntu-24.04` for
+this gate. This is a startup smoke test, not a complete CPU or glibc
+compatibility guarantee. The x86_64 release build uses Zig 0.17.1's baseline
+CPU, including when consumed by the Arch package script; aarch64 and normal
+development builds are unchanged.
 These local workflow definitions are not proof of a hosted CI run. Check that
 they are committed and present on the intended remote, then inspect the actual
 run before relying on its results.

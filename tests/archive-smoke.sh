@@ -34,8 +34,11 @@ if [ "${3:-}" = '--qemu-x86_64' ]; then
   fi
   # Nehalem has x86-64-v2 features but no AVX. Check that the host's
   # dynamically linked glibc can start under this model before testing the app.
+  echo 'archive-smoke: Nehalem system preflight'
   qemu-x86_64 -cpu Nehalem /usr/bin/true
+  echo 'archive-smoke: Nehalem packaged --version'
   [ "$(cd "$work" && qemu-x86_64 -cpu Nehalem "$release/git-hotspots" --version)" = "git-hotspots $version" ]
+  echo 'archive-smoke: Nehalem packaged --help'
   (cd "$work" && qemu-x86_64 -cpu Nehalem "$release/git-hotspots" --help) > "$work/qemu-help"
   grep -Fq -- '--repo' "$work/qemu-help"
   echo 'archive-smoke: Nehalem CPU startup passed'
