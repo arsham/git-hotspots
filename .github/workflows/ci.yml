@@ -39,6 +39,11 @@ jobs:
         with:
           version: 0.17.1
 
+      - name: Install CPU emulator
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y qemu-user
+
       - name: Build and smoke-test an exported archive
         shell: bash
         run: |
@@ -52,4 +57,4 @@ jobs:
           sh tools/release-linux.sh
           sh tests/archive-smoke.sh \
             "dist/git-hotspots-${GIT_HOTSPOTS_VERSION}-linux-x86_64.tar.gz" \
-            "$GIT_HOTSPOTS_VERSION"
+            "$GIT_HOTSPOTS_VERSION" --qemu-x86_64

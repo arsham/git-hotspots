@@ -46,6 +46,11 @@ jobs:
           unset GIT_HOTSPOTS_VERSION
           zig build validate-all
 
+      - name: Install CPU emulator
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y qemu-user
+
       - name: Build and smoke-test archive
         shell: bash
         env:
@@ -60,7 +65,7 @@ jobs:
           test -z "$(git status --porcelain --untracked-files=normal)"
           test "$(sh tools/resolve-version.sh --release)" = "$VERSION"
           sh tools/release-linux.sh
-          sh tests/archive-smoke.sh "dist/git-hotspots-${VERSION}-linux-x86_64.tar.gz" "$VERSION"
+          sh tests/archive-smoke.sh "dist/git-hotspots-${VERSION}-linux-x86_64.tar.gz" "$VERSION" --qemu-x86_64
 
       - name: Upload tested archive
         uses: actions/upload-artifact@v4

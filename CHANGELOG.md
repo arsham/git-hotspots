@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Build x86_64 Linux release archives with Zig's baseline CPU rather than the
+  packaging host's CPU, including archives used for Arch packages. CI checks
+  extracted archive startup with a CPU-constrained emulator as well as natively.
+
 ## v0.1.0
 
 - Save investigation defaults in optional user and project settings, with

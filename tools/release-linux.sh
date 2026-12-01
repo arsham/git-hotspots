@@ -32,7 +32,12 @@ ARCHIVE=$DIST_DIR/$NAME.tar.gz
 
 mkdir -p "$INSTALL_PREFIX" "$STAGE_DIR/$NAME/man"
 
-GIT_HOTSPOTS_VERSION=$VERSION zig build -Doptimize=ReleaseSafe -p "$INSTALL_PREFIX"
+# Zig otherwise tunes a native build to the packaging host's CPU.
+if [ "$ARCH" = x86_64 ]; then
+  GIT_HOTSPOTS_VERSION=$VERSION zig build -Doptimize=ReleaseSafe -Dcpu=baseline -p "$INSTALL_PREFIX"
+else
+  GIT_HOTSPOTS_VERSION=$VERSION zig build -Doptimize=ReleaseSafe -p "$INSTALL_PREFIX"
+fi
 
 install -Dm755 "$INSTALL_PREFIX/bin/git-hotspots" "$STAGE_DIR/$NAME/git-hotspots"
 install -Dm644 LICENSE "$STAGE_DIR/$NAME/LICENSE"

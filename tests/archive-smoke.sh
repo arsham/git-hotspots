@@ -1,8 +1,8 @@
 #!/bin/sh
 set -eu
 
-if [ "$#" -ne 2 ]; then
-  echo 'usage: sh tests/archive-smoke.sh <archive> <expected-version>' >&2
+if [ "$#" -lt 2 ] || [ "$#" -gt 3 ] || { [ "$#" -eq 3 ] && [ "$3" != '--qemu-x86_64' ]; }; then
+  echo 'usage: sh tests/archive-smoke.sh <archive> <expected-version> [--qemu-x86_64]' >&2
   exit 2
 fi
 root=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)
@@ -26,6 +26,20 @@ install -m755 "$release/git-hotspots" "$work/bin/git-hotspots"
 (cd "$work" && "$work/bin/git-hotspots" --help) > "$work/help"
 grep -Fq -- '--version' "$work/help"
 grep -Fq -- '--repo' "$work/help"
+if [ "${3:-}" = '--qemu-x86_64' ]; then
+  [ "$arch" = x86_64 ]
+  if ! command -v qemu-x86_64 >/dev/null; then
+    echo 'archive-smoke: qemu-x86_64 is required for the CPU smoke test' >&2
+    exit 1
+  fi
+  # Nehalem has x86-64-v2 features but no AVX. Check that the host's
+  # dynamically linked glibc can start under this model before testing the app.
+  qemu-x86_64 -cpu Nehalem /usr/bin/true
+  [ "$(cd "$work" && qemu-x86_64 -cpu Nehalem "$release/git-hotspots" --version)" = "git-hotspots $version" ]
+  (cd "$work" && qemu-x86_64 -cpu Nehalem "$release/git-hotspots" --help) > "$work/qemu-help"
+  grep -Fq -- '--repo' "$work/qemu-help"
+  echo 'archive-smoke: Nehalem CPU startup passed'
+fi
 for file in LICENSE THIRD_PARTY_NOTICES.md man/git-hotspots.1; do
   [ -s "$release/$file" ]
   cmp "$root/$file" "$release/$file"

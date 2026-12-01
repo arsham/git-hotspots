@@ -266,6 +266,20 @@ Use an isolated prefix to verify binary and man page installation. If Arch
 tooling is unavailable, record that explicitly. Do not require root or system package
 installation for automated validation.
 
+For x86_64 release packaging changes, test the extracted binary on a CPU other
+than the build host's native target. With `qemu-x86_64` on `PATH`, run:
+
+```sh
+sh tests/archive-smoke.sh "$archive" "$version" --qemu-x86_64
+```
+
+Set `archive` to the built tarball path and `version` to its expected version
+without the `v` prefix. This runs `--version` and `--help` both natively and
+under the Nehalem CPU model (no AVX). A native pass alone is not evidence for
+this gate. If QEMU is unavailable locally, require the PR's `archive-smoke`
+job to pass before merging. See the [release runbook](release-workflow.md)
+for sample build and tag verification commands.
+
 Run `zig build validate-all` when touching provider lanes, vendored
 Tree-sitter proof wiring, language query contracts, or proof aggregate logic.
 For docs/help-only changes, `zig build validate` is the expected full local

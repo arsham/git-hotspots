@@ -14,9 +14,15 @@ pull requests and pushes to `master`, with full Git history and Zig 0.17.1. Its
 PR-only archive smoke job builds from an isolated `git archive HEAD` export
 using version `0.0.0-ci.1`; it does not upload a release asset.
 `.github/workflows/release.yml` declares validation and archive upload on pushes
-of `v*` tags, not publication. These local workflow definitions are not proof
-of a hosted CI run. Check that they are committed and present on the intended
-remote, then inspect the actual run before relying on its results.
+of `v*` tags, not publication. Both archive jobs install `qemu-user` and run
+native and QEMU Nehalem CPU startup checks on the extracted binary. Nehalem
+provides x86-64-v2 features for the runner's glibc but lacks AVX; this is a
+startup smoke test, not a complete CPU or glibc compatibility guarantee. The
+x86_64 release build uses Zig 0.17.1's baseline CPU, including when consumed by
+the Arch package script; aarch64 and normal development builds are unchanged.
+These local workflow definitions are not proof of a hosted CI run. Check that
+they are committed and present on the intended remote, then inspect the actual
+run before relying on its results.
 
 A PR validation result concerns the PR checkout. An isolated sample archive is
 only a packaging smoke test, not a release asset or evidence that a version tag
@@ -52,9 +58,16 @@ GIT_HOTSPOTS_VERSION=0.0.0-sample.1 sh tools/release-linux.sh
 ```
 
 Inspect the resulting `dist/git-hotspots-0.0.0-sample.1-linux-x86_64.tar.gz`
-and its binary version, notices, man page and schemas. Keep the sample separate
-from release assets. The script writes its archive to `dist/` and replaces an
-archive of the same name; do not run it where that would overwrite needed work.
+and its binary version, notices, man page and schemas. With `qemu-x86_64`
+installed, exercise the same native and CPU-constrained checks as CI:
+
+```sh
+sh tests/archive-smoke.sh dist/git-hotspots-0.0.0-sample.1-linux-x86_64.tar.gz 0.0.0-sample.1 --qemu-x86_64
+```
+
+Keep the sample separate from release assets. The script writes its archive to
+`dist/` and replaces an archive of the same name; do not run it where that would
+overwrite needed work.
 
 ## Exact-tag validation and artifact
 
@@ -75,7 +88,8 @@ archive of the same name; do not run it where that would overwrite needed work.
    status; if they differ, stop and repeat validation on the correct commit.
 4. For the tag CI job, confirm its logs establish the same exact commit, clean
    checkout, native Linux x86_64, no version override, successful validation,
-   build and archive smoke test. In the successful run's GitHub Actions page,
+   build, native archive smoke test and Nehalem CPU startup check. In the
+   successful run's GitHub Actions page,
    download the artifact named `git-hotspots-<version>-linux-x86_64`. Extract the
    downloaded artifact container to obtain its same-name `.tar.gz` file; use
    that exact archive for review and publication, without rebuilding it.
