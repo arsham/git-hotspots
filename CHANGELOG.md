@@ -7,11 +7,22 @@
   `git-hotspots.integrationBranch` setting. Reports show the branch and full
   pin. Commit scans ignore checkout-specific Git config and use a temporary
   read-only view of shared Git history. `--since HEAD~1` is relative to the pin;
-  other local branches cannot set bounds. Project settings, file sizes and
-  current provider inputs remain live.
+  other local branches cannot set bounds. Commit project settings and legacy
+  module mappings on the integration branch. File sizes, current syntax and
+  relationships, and explicit current-line blame use that same tree, never the
+  caller's files, index or status. File and inspect JSON move to schema `"2"`:
+  `dirty_worktree` changes from a boolean to `null` (not checked), and
+  `current_size` is the pinned regular blob size. Current providers identify
+  the commit, blob and path. Non-UTF-8 names are lossless byte arrays. Module
+  list and detail JSON stay at schema `"1"`.
+- Bind discovery to the named repository, not Git environment redirects.
+  Reject effective Git policy and user settings sourced from a registered
+  checkout. Do not launch Pyright if its runtime or package overlaps one.
 - Inspect one direct Python call with `--definition-at LINE:COLUMN`. Compare
   same-spelling syntax candidates with optional isolated local Pyright evidence
-  using `--local-lsp`, without changing Git evidence or ranking.
+  using `--local-lsp`. Both see the same bounded pinned blob, identified by
+  commit, blob and SHA-256, without changing Git evidence or ranking. The v2
+  `definition_at` object adds `commit_id` and nullable `blob_id`.
 - Use bounded, ordered Git batches for uncached file inspection on eligible
   large Linux histories. Reports and ineligible inspections still use the
   serial scan. Batching adds no cache or option and preserves report evidence.

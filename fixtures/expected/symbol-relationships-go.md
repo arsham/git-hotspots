@@ -11,7 +11,7 @@ File-level Git-history investigation prompts, not bug predictions or code-qualit
 - Commit count: 2
 - Shallow history: false
 - Partial history: false
-- Dirty worktree: false
+- Worktree status: not checked
 - Auto fetch: false
 - Paths: repo-relative
 
@@ -34,7 +34,7 @@ File-level Git-history investigation prompts, not bug predictions or code-qualit
 
 ## Symbols
 
-Symbols are opt-in current working-tree enrichment only. They do not change score, file order, lineage, confidence, or file-level Git evidence.
+Symbols are opt-in current integration-tree enrichment only. They do not change score, file order, lineage, confidence, or file-level Git evidence.
 
 - Provider: tree\-sitter\-go
 - State: current-only
@@ -47,7 +47,7 @@ Symbols are opt-in current working-tree enrichment only. They do not change scor
 - Human display limit: 6 (explicit)
 - Sort basis: shown first by provider order
 - Caveats:
-  - current working\-tree enrichment only; file\-level Git evidence remains product truth
+  - bounded syntax enrichment only; file\-level Git evidence remains product truth
   - supported subset: package clauses, top\-level functions, methods, struct/interface type specs, and top\-level const/var names
   - range convention: one\-based inclusive lines from the enclosing Go declaration
   - build tags, generated\-file markers, package loading, and cgo are not evaluated
@@ -87,12 +87,12 @@ Symbol relationships are opt-in bounded local provider evidence for retained ran
 
 | Kind | Direction | Source endpoint | Target endpoint | Unresolved target | Provider | Provider input | Freshness | Failure | Confidence | Evidence basis | Caveat refs |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| import_include | source_to_target | file:src/example.go | external:example.com/worker | false | tree\-sitter\-go\-relations | working\-tree:src/example.go | fresh | ok | medium | go import spec syntax | C1, C2, C3, C4, C5 |
-| contains | source_to_target | file:src/example.go | symbol:src/example.go:Alpha:other | false | tree\-sitter\-go\-relations | working\-tree:src/example.go | fresh | ok | medium | go top\-level declaration containment | C1, C2, C3, C4 |
-| contains | source_to_target | file:src/example.go | symbol:src/example.go:Beta:other | false | tree\-sitter\-go\-relations | working\-tree:src/example.go | fresh | ok | medium | go top\-level declaration containment | C1, C2, C3, C4 |
-| contains | source_to_target | file:src/example.go | symbol:src/example.go:Gamma:variable | false | tree\-sitter\-go\-relations | working\-tree:src/example.go | fresh | ok | medium | go top\-level declaration containment | C1, C2, C3, C4 |
-| contains | source_to_target | file:src/example.go | symbol:src/example.go:Method:method | false | tree\-sitter\-go\-relations | working\-tree:src/example.go | fresh | ok | medium | go top\-level declaration containment | C1, C2, C3, C4 |
-| contains | source_to_target | file:src/example.go | symbol:src/example.go:Runner:type | false | tree\-sitter\-go\-relations | working\-tree:src/example.go | fresh | ok | medium | go top\-level declaration containment | C1, C2, C3, C4 |
+| import_include | source_to_target | file:src/example.go | external:example.com/worker | false | tree\-sitter\-go\-relations | commit:a32bd2e6bd6c31e842c28acb6aeef73fdb18850a:blob:d7787680984213d46f38d3ab65c0445834c6dc33:path:src/example.go | fresh | ok | medium | go import spec syntax | C1, C2, C3, C4, C5 |
+| contains | source_to_target | file:src/example.go | symbol:src/example.go:Alpha:other | false | tree\-sitter\-go\-relations | commit:a32bd2e6bd6c31e842c28acb6aeef73fdb18850a:blob:d7787680984213d46f38d3ab65c0445834c6dc33:path:src/example.go | fresh | ok | medium | go top\-level declaration containment | C1, C2, C3, C4 |
+| contains | source_to_target | file:src/example.go | symbol:src/example.go:Beta:other | false | tree\-sitter\-go\-relations | commit:a32bd2e6bd6c31e842c28acb6aeef73fdb18850a:blob:d7787680984213d46f38d3ab65c0445834c6dc33:path:src/example.go | fresh | ok | medium | go top\-level declaration containment | C1, C2, C3, C4 |
+| contains | source_to_target | file:src/example.go | symbol:src/example.go:Gamma:variable | false | tree\-sitter\-go\-relations | commit:a32bd2e6bd6c31e842c28acb6aeef73fdb18850a:blob:d7787680984213d46f38d3ab65c0445834c6dc33:path:src/example.go | fresh | ok | medium | go top\-level declaration containment | C1, C2, C3, C4 |
+| contains | source_to_target | file:src/example.go | symbol:src/example.go:Method:method | false | tree\-sitter\-go\-relations | commit:a32bd2e6bd6c31e842c28acb6aeef73fdb18850a:blob:d7787680984213d46f38d3ab65c0445834c6dc33:path:src/example.go | fresh | ok | medium | go top\-level declaration containment | C1, C2, C3, C4 |
+| contains | source_to_target | file:src/example.go | symbol:src/example.go:Runner:type | false | tree\-sitter\-go\-relations | commit:a32bd2e6bd6c31e842c28acb6aeef73fdb18850a:blob:d7787680984213d46f38d3ab65c0445834c6dc33:path:src/example.go | fresh | ok | medium | go top\-level declaration containment | C1, C2, C3, C4 |
 
 - Row caveat references:
   - C1: candidate relation evidence only; file\-level Git evidence remains product truth
@@ -119,7 +119,7 @@ Symbol relationships are opt-in bounded local provider evidence for retained ran
 - Changes: 2
 - Additions: 26
 - Deletions: 1
-- Current size: 287
+- Pinned regular blob size (bytes): 287
 - Confidence: medium
 - Last commit: a32bd2e6bd6c
 - Lineage: Git rename edges only; no copy, split, merge, symbol, or semantic move tracking

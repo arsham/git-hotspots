@@ -2,13 +2,17 @@ const std = @import("std");
 const builtin = @import("builtin");
 const model = @import("model.zig");
 const python = @import("tree_sitter_python.zig");
+const Tree = @import("pinned_tree.zig").Tree;
+const Policy = @import("repo_policy.zig").Policy;
+const common = @import("tree_sitter_common.zig");
 const Io = std.Io;
 const max_bytes = 128 * 1024;
 
-pub fn attach(allocator: std.mem.Allocator, io: Io, analysis: *model.Analysis, position: model.Position, local_lsp: bool) !void {
+pub fn attach(allocator: std.mem.Allocator, io: Io, tree: *const Tree, analysis: *model.Analysis, position: model.Position, local_lsp: bool) !void {
     const path = analysis.inspect.?.matched_path;
     analysis.definition_at = .{
         .path = path,
+        .commit_id = analysis.history.head,
         .position = position,
         .lsp = .{ .status = if (local_lsp) .not_run else .not_requested },
     };
@@ -16,15 +20,11 @@ pub fn attach(allocator: std.mem.Allocator, io: Io, analysis: *model.Analysis, p
     if (!std.mem.endsWith(u8, path, ".py")) return;
 
     evidence.syntax.status = .unavailable;
-    const file = try openSnapshot(allocator, io, analysis.repo_root, path) orelse return;
-    defer file.close(io);
-    const stat = file.stat(io) catch return;
-    if (stat.kind != .file or stat.size > max_bytes) return;
-    const buffer = try allocator.alloc(u8, @as(usize, @intCast(stat.size)) + 1);
-    defer allocator.free(buffer);
-    const size = file.readPositionalAll(io, buffer, 0) catch return;
-    if (size != stat.size) return;
-    const snapshot = buffer[0..size];
+    if (tree.lookup(path)) |entry| {
+        if (entry.kind == .regular) evidence.blob_id = entry.oid;
+    }
+    const snapshot = try common.readPinnedSource(allocator, tree, path, max_bytes) orelse return;
+    defer allocator.free(snapshot);
 
     var digest: [std.crypto.hash.sha2.Sha256.digest_length]u8 = undefined;
     std.crypto.hash.sha2.Sha256.hash(snapshot, &digest, .{});
@@ -35,7 +35,7 @@ pub fn attach(allocator: std.mem.Allocator, io: Io, analysis: *model.Analysis, p
     evidence.syntax.status = .invalid_source;
     if (!std.unicode.utf8ValidateSlice(snapshot)) return;
     for (snapshot, 0..) |byte, i| {
-        if (byte == 0 or (byte == '\r' and (i + 1 == size or snapshot[i + 1] != '\n'))) return;
+        if (byte == 0 or (byte == '\r' and (i + 1 == snapshot.len or snapshot[i + 1] != '\n'))) return;
     }
 
     evidence.syntax.status = .invalid_position;
@@ -48,7 +48,7 @@ pub fn attach(allocator: std.mem.Allocator, io: Io, analysis: *model.Analysis, p
     evidence.syntax = try python.definitionCandidates(allocator, snapshot, @intCast(byte));
     if (!local_lsp or evidence.syntax.status != .found) return;
 
-    evidence.lsp = try askPyright(allocator, io, analysis.repo_root, position, snapshot);
+    evidence.lsp = try askPyright(allocator, io, tree.investigation.policy, position, snapshot);
     if (evidence.lsp.ranges.len == 0) return;
     var unmatched = false;
     for (evidence.lsp.ranges) |range| {
@@ -64,40 +64,15 @@ pub fn attach(allocator: std.mem.Allocator, io: Io, analysis: *model.Analysis, p
         .matches_candidates;
 }
 
-fn openSnapshot(allocator: std.mem.Allocator, io: Io, root: []const u8, path: []const u8) !?Io.File {
-    if (builtin.os.tag != .linux) return null;
-    var parts = std.mem.splitScalar(u8, path, '/');
-    while (parts.next()) |part| {
-        if (part.len == 0 or std.mem.eql(u8, part, "..") or std.ascii.eqlIgnoreCase(part, ".git")) return null;
-    }
-    const dir = Io.Dir.openDirAbsolute(io, root, .{ .follow_symlinks = false }) catch return null;
-    defer dir.close(io);
-
-    const linux = std.os.linux;
-    const name = try allocator.dupeSentinel(u8, path, 0);
-    defer allocator.free(name);
-    // Resolve all components beneath the open checkout in one operation.
-    // O_PATH lets us reject non-regular inodes without opening a device
-    // or blocking on a FIFO, and /proc reopens that same pinned inode.
-    const how: extern struct { flags: u64, mode: u64, resolve: u64 } = .{
-        .flags = @as(u32, @bitCast(@as(linux.O, .{ .PATH = true, .CLOEXEC = true }))),
-        .mode = 0,
-        .resolve = 0x08 | 0x04, // RESOLVE_BENEATH | RESOLVE_NO_SYMLINKS
-    };
-    const fd = linux.syscall4(.openat2, @intCast(dir.handle), @intFromPtr(name.ptr), @intFromPtr(&how), @sizeOf(@TypeOf(how)));
-    if (linux.errno(fd) != .SUCCESS) return null;
-    const pinned: Io.File = .{ .handle = @intCast(fd), .flags = .{ .nonblocking = false } };
-    defer pinned.close(io);
-    const stat = pinned.stat(io) catch return null;
-    if (stat.kind != .file) return null;
-    var buf: [64]u8 = undefined;
-    const proc_path = std.fmt.bufPrint(&buf, "/proc/self/fd/{d}", .{pinned.handle}) catch unreachable;
-    return Io.Dir.openFileAbsolute(io, proc_path, .{}) catch null;
-}
-
-fn askPyright(allocator: std.mem.Allocator, io: Io, root: []const u8, position: model.Position, snapshot: []const u8) !model.DefinitionLsp {
+fn askPyright(allocator: std.mem.Allocator, io: Io, policy: Policy, position: model.Position, snapshot: []const u8) !model.DefinitionLsp {
     if (builtin.os.tag != .linux) return .{ .status = .unavailable };
     const linux = std.os.linux;
+    const interpreter = Io.Dir.cwd().realPathFileAlloc(io, "/usr/bin/python3", allocator) catch |err| switch (err) {
+        error.OutOfMemory, error.Canceled => return err,
+        else => return .{ .status = .unavailable },
+    };
+    defer allocator.free(interpreter);
+    if (!std.mem.startsWith(u8, interpreter, "/usr/bin/") or policy.overlaps(interpreter)) return .{ .status = .unavailable };
     // Feed the identical bytes via anonymous memory, not argv, a repository
     // path or a potentially blocking write to a child stdin pipe.
     const fd = linux.memfd_create("git-hotspots-definition", linux.MFD.CLOEXEC);
@@ -122,11 +97,13 @@ fn askPyright(allocator: std.mem.Allocator, io: Io, root: []const u8, position: 
     var env = std.process.Environ.Map.init(allocator);
     defer env.deinit();
     const deadline: Io.Timeout = .{ .deadline = Io.Clock.Timestamp.now(io, .awake).addDuration(.{ .clock = .awake, .raw = .fromSeconds(6) }) };
+    const argv = try std.mem.concat(allocator, []const u8, &.{ &.{
+        interpreter,                                                        "-I",                                                                   "-S",                                                                  "-c", @embedFile("pyright_definition.py"), policy.protected[0],
+        std.fmt.bufPrint(&line, "{d}", .{position.line}) catch unreachable, std.fmt.bufPrint(&column, "{d}", .{position.column}) catch unreachable, std.fmt.bufPrint(&parent, "{d}", .{linux.getpid()}) catch unreachable,
+    }, policy.protected[1..] });
+    defer allocator.free(argv);
     const child = std.process.spawn(io, .{
-        .argv = &.{
-            "/usr/bin/python3",                                                 "-I",                                                                   "-S",                                                                  "-c", @embedFile("pyright_definition.py"), root,
-            std.fmt.bufPrint(&line, "{d}", .{position.line}) catch unreachable, std.fmt.bufPrint(&column, "{d}", .{position.column}) catch unreachable, std.fmt.bufPrint(&parent, "{d}", .{linux.getpid()}) catch unreachable,
-        },
+        .argv = argv,
         .cwd = .{ .path = "/" },
         .pgid = 0,
         .environ_map = &env,

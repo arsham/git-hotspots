@@ -2,6 +2,7 @@
 const std = @import("std");
 const builtin = @import("builtin");
 const Context = @import("repo_context.zig").Context;
+const Policy = @import("repo_policy.zig").Policy;
 const Io = std.Io;
 const Allocator = std.mem.Allocator;
 
@@ -10,13 +11,10 @@ pub const MetadataContext = struct {
     parent: Io.Dir,
     dir: Io.Dir,
 
-    pub fn init(a: Allocator, io: Io, repo: Context, tmp: []const u8) !MetadataContext {
+    pub fn init(a: Allocator, io: Io, repo: Context, policy: Policy, tmp: []const u8) !MetadataContext {
         if (!@hasDecl(Io.Dir.Permissions, "fromMode") or !std.fs.path.isAbsolute(tmp)) return error.UnsafeGitTemp;
         const real = try Io.Dir.cwd().realPathFileAlloc(io, tmp, a);
-        for ([_][]const u8{ repo.root, repo.git_dir, repo.common_dir }) |input| {
-            const canonical = try Io.Dir.cwd().realPathFileAlloc(io, input, a);
-            if (inside(real, canonical)) return error.UnsafeGitTemp;
-        }
+        if (policy.contains(real)) return error.UnsafeGitTemp;
 
         var parent = try Io.Dir.openDirAbsolute(io, real, .{ .follow_symlinks = false });
         errdefer parent.close(io);
@@ -70,9 +68,4 @@ fn safeParent(parent: Io.Dir) bool {
     } else return false;
     return (ownership.uid == std.c.geteuid() and ownership.mode & 0o022 == 0) or
         (ownership.uid == 0 and ownership.mode & 0o1000 != 0);
-}
-
-fn inside(path: []const u8, directory: []const u8) bool {
-    return std.mem.startsWith(u8, path, directory) and
-        (path.len == directory.len or std.fs.path.isSep(directory[directory.len - 1]) or std.fs.path.isSep(path[directory.len]));
 }

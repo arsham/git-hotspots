@@ -1,7 +1,8 @@
-//! Resolve the committed evidence corpus once, before reading checkout settings.
+//! Resolve the committed evidence corpus once, before reading pinned settings.
 const std = @import("std");
 const git_runner = @import("git_runner.zig");
 const Context = @import("repo_context.zig").Context;
+const Policy = @import("repo_policy.zig").Policy;
 const MetadataContext = @import("git_metadata_context.zig").MetadataContext;
 const Allocator = std.mem.Allocator;
 const Io = std.Io;
@@ -20,11 +21,12 @@ pub const Investigation = struct {
     range: ?[]const u8,
     attr_source: []const u8,
     no_lazy_flag: bool,
-    live_env: Env,
     committed_env: Env,
     metadata: MetadataContext,
+    policy: Policy,
 
     pub const committed_args = [_][]const u8{ "--bare", "-c", "core.bare=true" };
+    pub const no_lazy_args = committed_args ++ [_][]const u8{"--no-lazy-fetch"};
 
     // Working-tree Git config must not redirect the committed attribute source.
     pub const attrs_config = if (@import("builtin").os.tag == .windows) "core.attributesFile=NUL" else "core.attributesFile=/dev/null";
@@ -32,29 +34,42 @@ pub const Investigation = struct {
     /// All owned data, including the subprocess environment, lives in `a`.
     /// The caller supplies an invocation arena and closes the metadata context.
     pub fn select(a: Allocator, io: Io, repo_path: []const u8, since: ?[]const u8, parent_env: *const Env) !Investigation {
-        const repo = try Context.discover(a, io, repo_path);
-        const metadata = MetadataContext.init(a, io, repo, parent_env.get("TMPDIR") orelse "/tmp") catch |err| switch (err) {
+        var clean = try parent_env.clone(a);
+        // Use the same repository binding before and after discovery. Retain
+        // deliberate operator configuration, not Git's repository redirects.
+        for ([_][]const u8{
+            "GIT_DIR",                         "GIT_COMMON_DIR",   "GIT_WORK_TREE",        "GIT_IMPLICIT_WORK_TREE",           "GIT_PREFIX",
+            "GIT_INDEX_FILE",                  "GIT_SHALLOW_FILE", "GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_ATTR_SOURCE",
+            "GIT_CONFIG",                      "GIT_NAMESPACE",    "GIT_QUARANTINE_PATH",  "GIT_REPLACE_REF_BASE",             "GIT_CEILING_DIRECTORIES",
+            "GIT_DISCOVERY_ACROSS_FILESYSTEM",
+        }) |key| _ = clean.swapRemove(key);
+        try clean.put("GIT_ALLOW_PROTOCOL", "");
+        try clean.put("GIT_NO_LAZY_FETCH", "1");
+        try clean.put("GIT_NO_REPLACE_OBJECTS", "1");
+        try clean.put("GIT_GRAFT_FILE", no_grafts);
+        try clean.put("GIT_ATTR_NOSYSTEM", "1");
+        var discovery_env = try clean.clone(a);
+        // Command-line Git config can also specify core.worktree. It is only
+        // an operator control for commands in the detached metadata context.
+        _ = discovery_env.swapRemove("GIT_CONFIG_COUNT");
+        _ = discovery_env.swapRemove("GIT_CONFIG_PARAMETERS");
+        const repo = try Context.discover(a, io, repo_path, discovery_env);
+        const policy = Policy.init(a, io, repo) catch |err| switch (err) {
+            error.OutOfMemory, error.Canceled, error.WorktreeInsideGitMetadata => return err,
+            else => return error.UnverifiedWorktrees,
+        };
+        const metadata = MetadataContext.init(a, io, repo, policy, parent_env.get("TMPDIR") orelse "/tmp") catch |err| switch (err) {
             error.OutOfMemory, error.Canceled => return err,
             else => return error.GitContextUnavailable,
         };
         errdefer metadata.deinit(io);
 
-        var live_env = try parent_env.clone(a);
-        // Deny transports even on Git versions that lack the CLI no-fetch flag.
-        try live_env.put("GIT_ALLOW_PROTOCOL", "");
-        try live_env.put("GIT_NO_LAZY_FETCH", "1");
-        // GIT_CONFIG redirects `git config`, not the commands it describes.
-        _ = live_env.swapRemove("GIT_CONFIG");
-        var committed_env = try live_env.clone(a);
-        for ([_][]const u8{
-            "GIT_COMMON_DIR",                   "GIT_WORK_TREE",   "GIT_INDEX_FILE", "GIT_SHALLOW_FILE", "GIT_OBJECT_DIRECTORY",
-            "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_ATTR_SOURCE",
-        }) |key| _ = committed_env.swapRemove(key);
-        try committed_env.put("GIT_DIR", metadata.path);
-        try committed_env.put("GIT_NO_REPLACE_OBJECTS", "1");
-        try committed_env.put("GIT_GRAFT_FILE", no_grafts);
-        try committed_env.put("GIT_ATTR_NOSYSTEM", "1");
-        const git: git_runner.Command = .{ .dir = repo.common_dir, .env = &committed_env, .globals = &committed_args };
+        try clean.put("GIT_DIR", metadata.path);
+        const git: git_runner.Command = .{ .dir = repo.common_dir, .env = &clean, .globals = &committed_args };
+        policy.verifyGitConfig(a, io, git) catch |err| switch (err) {
+            error.OutOfMemory, error.Canceled, error.CheckoutGitPolicy => return err,
+            else => return error.UnverifiedGitPolicy,
+        };
         const common_config = try std.fs.path.join(a, &.{ repo.common_dir, "config" });
         // An explicit file and --no-includes exclude per-worktree, conditional,
         // global and environment-injected values, including GIT_CONFIG redirects.
@@ -99,7 +114,9 @@ pub const Investigation = struct {
         }
         const ref = selected orelse return if (configured_ref == null) error.IntegrationBranchMissing else error.IntegrationBranchNotFound;
         if (ref.symbolic) return error.IntegrationBranchInvalid;
-        const object_type = git.ok(a, io, &.{ "cat-file", "-t", ref.object }) catch |err| switch (err) {
+        var pinned_git = git;
+        if (no_lazy_flag) pinned_git.globals = &no_lazy_args;
+        const object_type = pinned_git.ok(a, io, &.{ "cat-file", "-t", ref.object }) catch |err| switch (err) {
             error.GitFailed => return error.IntegrationCommitUnavailable,
             else => return err,
         };
@@ -113,9 +130,9 @@ pub const Investigation = struct {
             .range = null,
             .attr_source = attr_source,
             .no_lazy_flag = no_lazy_flag,
-            .live_env = live_env,
-            .committed_env = committed_env,
+            .committed_env = clean,
             .metadata = metadata,
+            .policy = policy,
         };
         if (since) |expression| {
             var parts = std.mem.splitSequence(u8, expression, "..");
@@ -123,7 +140,7 @@ pub const Investigation = struct {
             if (parts.next()) |upper_expr| {
                 if (parts.next() != null or !eql(u8, try result.resolveEndpoint(a, io, upper_expr), result.head)) return error.InvalidSince;
             }
-            const ancestor = try git.run(a, io, &.{ "merge-base", "--is-ancestor", lower, result.head });
+            const ancestor = try result.committed().run(a, io, &.{ "merge-base", "--is-ancestor", lower, result.head });
             if (!ancestor.term.success()) return error.InvalidSince;
             result.range = try std.fmt.allocPrint(a, "{s}..{s}", .{ lower, result.head });
         }
@@ -135,44 +152,7 @@ pub const Investigation = struct {
     }
 
     pub fn committed(self: *const Investigation) git_runner.Command {
-        return .{ .dir = self.repo.common_dir, .env = &self.committed_env, .globals = &committed_args };
-    }
-
-    pub fn live(self: *const Investigation) git_runner.Command {
-        return .{ .dir = self.repo.root, .env = &self.live_env };
-    }
-
-    pub fn liveStatus(self: *const Investigation, a: Allocator, io: Io, path: ?[]const u8) ![]u8 {
-        var git = self.live();
-        // Status can execute a configured clean/process filter. Ask only for
-        // key names, never filter commands, and disable the helpers.
-        const filters = try git.run(a, io, &.{ "config", "--null", "--name-only", "--get-regexp", "^filter\\..*\\.(clean|process|required)$" });
-        defer a.free(filters.stdout);
-        defer a.free(filters.stderr);
-        if (filters.term != .exited or filters.term.exited > 1 or filters.stderr.len != 0) return error.GitFailed;
-        var overrides: std.ArrayList([]const u8) = .empty;
-        // Status does not need a diff orderfile, and resolving a shared
-        // relative orderfile in a linked checkout can fail even for status.
-        try overrides.appendSlice(a, &.{ "-c", if (@import("builtin").os.tag == .windows) "diff.orderFile=NUL" else "diff.orderFile=/dev/null" });
-        defer {
-            for (overrides.items[2..], 0..) |value, i| if (i % 2 == 1) a.free(value);
-            overrides.deinit(a);
-        }
-        var keys = std.mem.tokenizeScalar(u8, filters.stdout, 0);
-        while (keys.next()) |key| {
-            if (std.mem.indexOfAny(u8, key, "=\r\n") != null) return error.UnsafeStatusConfig;
-            try overrides.ensureUnusedCapacity(a, 2);
-            const value = if (std.mem.endsWith(u8, key, ".required")) "=false" else "=";
-            const assignment = try std.mem.concat(a, u8, &.{ key, value });
-            overrides.appendAssumeCapacity("-c");
-            overrides.appendAssumeCapacity(assignment);
-        }
-        git.globals = overrides.items;
-        // Retain Gitlink commit changes without descending into nested live
-        // worktrees, which can have their own configured filter helpers.
-        const status_args = [_][]const u8{ "--literal-pathspecs", "status", "--porcelain", "--ignore-submodules=dirty" };
-        if (path) |p| return git.ok(a, io, &(status_args ++ [_][]const u8{ "--", p }));
-        return git.ok(a, io, &status_args);
+        return .{ .dir = self.repo.common_dir, .env = &self.committed_env, .globals = if (self.no_lazy_flag) &no_lazy_args else &committed_args };
     }
 
     pub fn revision(self: *const Investigation) []const u8 {

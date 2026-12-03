@@ -12,13 +12,17 @@ pub const Command = struct {
     globals: []const []const u8 = &.{},
 
     pub fn run(self: Command, a: Allocator, io: Io, args: []const []const u8) !std.process.RunResult {
+        return self.runBounded(a, io, args, 50 * 1024 * 1024);
+    }
+
+    pub fn runBounded(self: Command, a: Allocator, io: Io, args: []const []const u8, stdout_limit: usize) !std.process.RunResult {
         var argv = std.array_list.Managed([]const u8).init(a);
         defer argv.deinit();
         try argv.appendSlice(&read_args);
         try argv.appendSlice(self.globals);
         try argv.appendSlice(&.{ "-C", self.dir });
         try argv.appendSlice(args);
-        return std.process.run(a, io, .{ .argv = argv.items, .environ_map = self.env, .stdout_limit = .limited(50 * 1024 * 1024), .stderr_limit = .limited(1024 * 1024) });
+        return std.process.run(a, io, .{ .argv = argv.items, .environ_map = self.env, .stdout_limit = .limited(stdout_limit), .stderr_limit = .limited(1024 * 1024) });
     }
 
     pub fn ok(self: Command, a: Allocator, io: Io, args: []const []const u8) ![]u8 {

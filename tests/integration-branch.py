@@ -174,6 +174,9 @@ class Fixture:
             counts[path] = (count + 1, adds + int(added), dels + int(deleted))
         assert {row[0]: row[1:] for row in main_file[3]} == counts, (main_file, counts)
         self.check_common_git_view(repos)
+        self.check_repository_redirects()
+        self.check_checkout_policy()
+        self.check_external_operator_alias()
         # main is not checked out anywhere; HEAD cannot supply its history.
         self.git("switch", "--quiet", "--detach", self.root)
         self.check_views("main", self.main, repos)
@@ -245,9 +248,35 @@ class Fixture:
         self.check_ref_moves(advanced)
         self.check_pinned_attributes()
         self.check_metadata_errors()
-        self.check_nested_status()
+        self.check_gitlink()
+        self.check_separate_primary()
+        self.check_worktree_inside_metadata()
 
-    def check_nested_status(self):
+    def check_separate_primary(self):
+        for nested in (False, True):
+            metadata = self.scratch / f"separate-metadata-{nested}"
+            checkout = (metadata if nested else self.scratch) / f"separate-primary-{nested}"
+            checkout.mkdir(parents=True)
+            self.git("init", "--quiet", "--initial-branch=main", "--separate-git-dir", metadata, repo=checkout)
+            self.write(checkout, "fixture.txt", "separate metadata fixture\n")
+            pin = self.commit(checkout, "separate primary")
+            assert self.git("rev-parse", "--show-toplevel", repo=checkout) == str(checkout)
+            assert self.git("worktree", "list", "--porcelain", repo=checkout).splitlines()[0] == f"worktree {metadata}"
+            if nested:
+                self.invoke(checkout, "--format", "json", ok=False, diagnostic="a registered worktree is inside Git metadata")
+            else:
+                report = self.report(checkout, "--inspect", "fixture.txt")
+                assert report["analysis"]["history"]["head"] == pin
+                assert report["results"][0]["current_size"] == len(b"separate metadata fixture\n")
+
+    def check_worktree_inside_metadata(self):
+        nested = self.repo / ".git/registered-fixture"
+        self.git("worktree", "add", "--quiet", "--detach", nested, self.main)
+        assert f"worktree {nested}" in self.git("worktree", "list", "--porcelain").splitlines()
+        for caller in (self.repo, self.topic, nested):
+            self.invoke(caller, "--format", "json", ok=False, diagnostic="a registered worktree is inside Git metadata")
+
+    def check_gitlink(self):
         source = self.scratch / "submodule-source"
         source.mkdir()
         self.git("init", "--quiet", "--initial-branch=main", repo=source)
@@ -269,35 +298,37 @@ class Fixture:
         self.write(nested, "file.txt", "two\n")
         assert self.git("status", "--porcelain") and marker.exists()
         marker.unlink()
-        assert not self.report(self.repo)["analysis"]["history"]["dirty_worktree"]
+        baseline = self.report(self.repo, "--inspect", "nested")
+        assert baseline["analysis"]["history"]["dirty_worktree"] is None
+        assert baseline["results"][0]["current_size"] is None
+        assert any("gitlink at the integration pin" in caveat for caveat in baseline["results"][0]["caveats"])
         assert not marker.exists()
         self.git("config", "--local", "--unset", "filter.probe.clean", repo=nested)
         self.commit(nested, "new nested commit")
-        assert self.report(self.repo)["analysis"]["history"]["dirty_worktree"]
+        assert self.report(self.repo, "--inspect", "nested") == baseline
         assert not marker.exists()
+        self.commit(self.repo, "advance pinned gitlink")
+        args = ("--inspect", "nested", "--symbols", "--historical-symbols")
+        recorded = self.report(self.repo, *args)
+        items = recorded["historical_symbols"]["items"]
+        assert items and all(item["name"] is None for item in items)
+        assert any("not a regular blob at its revision" in caveat for item in items for caveat in item["caveats"])
+        self.git("config", "--local", "diff.submodule", "diff")
+        assert self.report(self.repo, *args) == recorded
 
     def check_common_git_view(self, repos):
         routes = ((), ("--inspect", "src/a.txt"), ("--modules",), ("--module", "Core"),
-                  ("--inspect", "src/pinned.zig", "--symbols", "--historical-symbols"),
+                  ("--inspect", "src/pinned.zig", "--symbols", "--historical-symbols", "--symbol-line-history", "--symbol-relationships"),
                   ("--module", "Core", "--since", "HEAD~1"), ("--since", "HEAD~1"))
 
         def committed(repo, args, cwd=None):
-            data = self.report(repo, *args, "--scope", "all", "--include-prefix", "src/", cwd=cwd)
-            if "history" in data:
-                return data["history"], data["scope"], data["rows"], data["unmapped"]
-            analysis = data["analysis"]
-            del analysis["history"]["dirty_worktree"]
-            rows = [(row["path"], row["score"], row["evidence"]) for row in data["results"]]
-            history = data.get("historical_symbols", {})
-            # The historical provider also discloses intentionally live dirtiness.
-            history.pop("caveats", None)
-            return analysis["history"], analysis["scope"], rows, history
+            return self.report(repo, *args, "--scope", "all", "--include-prefix", "src/", cwd=cwd)
 
         expected = [committed(self.repo, args) for args in routes]
-        assert any(row[0] == "src/root-only.txt" for row in expected[0][2])
+        assert any(row["path"] == "src/root-only.txt" for row in expected[0]["results"])
         assert any(row["name"] == "src/root-only.txt" and row["inspect_path"]
-                   for row in expected[3][2])
-        assert expected[4][3]["items"]
+                   for row in expected[3]["rows"])
+        assert expected[4]["historical_symbols"]["items"]
         self.git("config", "--local", "extensions.worktreeConfig", "true")
         self.git("config", "--worktree", "log.showRoot", "false", repo=self.topic)
         assert "src/root-only.txt" not in self.git("log", "--numstat", self.main, "--", repo=self.topic)
@@ -306,7 +337,7 @@ class Fixture:
                           repo=self.topic)
         assert "-\t-\tsrc/a.txt" in direct
 
-        # A live status check must not execute the caller's configured clean helper.
+        # Investigation must never consult status or execute its clean helper.
         marker = self.scratch / "filter-ran"
         helper = self.scratch / "clean-filter"
         helper.write_text(f'#!/bin/sh\n: > "{marker}"\nexec cat\n')
@@ -333,9 +364,10 @@ class Fixture:
         for branch in ("main", "topic"):
             self.git("config", "--local", f"includeIf.onbranch:{branch}.path", conditional)
         self.write(self.detached, "untracked.txt", "live only\n")
-        assert self.report(self.detached)["analysis"]["history"]["dirty_worktree"]
+        status_independent = self.report(self.detached)
+        assert status_independent["analysis"]["history"]["dirty_worktree"] is None
         self.git("config", "--worktree", "status.showUntrackedFiles", "no", repo=self.detached)
-        assert not self.report(self.detached)["analysis"]["history"]["dirty_worktree"]
+        assert self.report(self.detached) == status_independent
         for repo, cwd in repos:
             assert [committed(repo, args, cwd) for args in routes] == expected
 
@@ -343,7 +375,7 @@ class Fixture:
         shared.write_text("[log]\n\tshowRoot = false\n")
         self.git("config", "--local", "include.path", shared)
         shared_expected = committed(self.repo, ())
-        assert all(row[0] != "src/root-only.txt" for row in shared_expected[2])
+        assert all(row["path"] != "src/root-only.txt" for row in shared_expected["results"])
         for repo, cwd in repos:
             assert committed(repo, (), cwd) == shared_expected
         self.git("config", "--local", "--unset", "include.path")
@@ -362,13 +394,146 @@ class Fixture:
         self.git("config", "--worktree", "--unset", "status.showUntrackedFiles", repo=self.detached)
         (self.detached / "untracked.txt").unlink()
 
+    def check_repository_redirects(self):
+        sibling = self.scratch / "other-repo"
+        sibling.mkdir()
+        self.git("init", "--quiet", "--initial-branch=main", repo=sibling)
+        self.write(sibling, "only-elsewhere.txt", "This is not evidence for the named repository.\n")
+        other = self.commit(sibling, "other history")
+        assert other != self.main
+        with_named_repo = [self.exe, "--repo", self.topic / "src", "--format", "json"]
+        ordinary = self.run(with_named_repo)
+        assert ordinary.returncode == 0 and not ordinary.stderr
+        before = self.snapshot()
+        redirects = {
+            "GIT_DIR": str(sibling / ".git"), "GIT_WORK_TREE": str(sibling),
+            "GIT_COMMON_DIR": str(sibling / ".git"),
+            "GIT_OBJECT_DIRECTORY": str(sibling / ".git/objects"),
+            "GIT_INDEX_FILE": str(sibling / ".git/index"),
+            "GIT_ALTERNATE_OBJECT_DIRECTORIES": str(sibling / ".git/objects"),
+        }
+        self.env.update(redirects)
+        try:
+            assert self.git("rev-parse", "HEAD", repo=self.topic) == other  # Native positive control.
+            redirected = self.run(with_named_repo)
+            assert redirected.returncode == 0 and not redirected.stderr, redirected.stderr
+            assert redirected.stdout == ordinary.stdout
+        finally:
+            for key in redirects:
+                del self.env[key]
+        assert self.snapshot() == before
+
+    def check_checkout_policy(self):
+        baseline = self.report(self.repo, "--inspect", "src/a.txt")
+        self.write(self.topic, "diff-policy.cfg", '[diff "probe"]\n\tbinary = true\n')
+        from_checkout = self.topic / "diff-policy.cfg"
+        outside_link = self.scratch / "linked-policy.cfg"
+        outside_link.symlink_to(from_checkout)
+        for path in (from_checkout, outside_link):
+            self.git("config", "--local", "include.path", path)
+            self.invoke(self.repo, "--format", "json", ok=False, diagnostic="effective Git configuration")
+        self.git("config", "--local", "--unset", "include.path")
+        self.git("config", "--local", "includeIf.onbranch:topic.path", from_checkout)
+        assert self.report(self.topic, "--inspect", "src/a.txt") == baseline
+        self.git("config", "--local", "--unset", "includeIf.onbranch:topic.path")
+        self.git("config", "--local", "diff.orderFile", from_checkout)
+        self.invoke(self.detached, "--format", "json", ok=False, diagnostic="effective Git configuration")
+        self.git("config", "--local", "--unset", "diff.orderFile")
+        self.write(self.topic, "untrusted-attributes", "src/a.txt -diff\n")
+        shared_attrs = self.repo / ".git/info/attributes"
+        shared_attrs.parent.mkdir(exist_ok=True)
+        shared_attrs.symlink_to(self.topic / "untrusted-attributes")
+        self.invoke(self.repo, "--format", "json", ok=False, diagnostic="effective Git configuration or attributes")
+        shared_attrs.unlink()
+
+        # The policy file and the spelling handed to Git are both outside the
+        # checkout, but the directory links traverse it on the way to the file.
+        self.write(self.scratch, "outside-operator/benign.cfg", "[fixture]\n\tmarker = external\n")
+        external = self.scratch / "outside-operator"
+        (self.topic / "return-outside").symlink_to(external, target_is_directory=True)
+        through_checkout = self.scratch / "through-checkout"
+        through_checkout.symlink_to(self.topic, target_is_directory=True)
+        routed_operator = through_checkout / "return-outside"
+        assert routed_operator.resolve(strict=True) == external
+        for location in (external, routed_operator):
+            self.git("config", "--local", "include.path", location / "benign.cfg")
+            assert self.git("config", "--get", "fixture.marker") == "external"
+            if location == external:
+                assert self.report(self.repo, "--inspect", "src/a.txt") == baseline
+            else:
+                self.invoke(self.repo, "--format", "json", ok=False, diagnostic="use direct paths or one directory link entirely outside")
+        self.git("config", "--local", "--unset", "include.path")
+
+        self.write(self.topic, "operator/git-hotspots/config.json", '{"limit":1}')
+        outside_xdg = self.scratch / "linked-xdg"
+        outside_xdg.symlink_to(self.topic / "operator", target_is_directory=True)
+        self.write(external, "git-hotspots/config.json", '{"limit":1}')
+        old_xdg = self.env["XDG_CONFIG_HOME"]
+        try:
+            for location, diagnostic in (
+                (self.topic / "operator", "configuration is inside a registered worktree"),
+                (outside_xdg, "use a direct path or one directory link entirely outside"),
+                (routed_operator, "use a direct path or one directory link entirely outside"),
+            ):
+                self.env["XDG_CONFIG_HOME"] = str(location)
+                self.invoke(self.repo, "--format", "json", ok=False, diagnostic=diagnostic)
+            self.env["XDG_CONFIG_HOME"] = str(external)
+            assert len(self.report(self.repo)["results"]) == 1
+            self.env["XDG_CONFIG_HOME"] = str(external / "no-settings")
+            assert self.report(self.repo, "--inspect", "src/a.txt") == baseline
+        finally:
+            self.env["XDG_CONFIG_HOME"] = old_xdg
+        assert self.report(self.repo, "--inspect", "src/a.txt") == baseline
+
+    def check_external_operator_alias(self):
+        self.write(self.scratch, "operator-profile/config", '[diff "probe"]\n\tbinary = true\n')
+        self.write(self.scratch, "operator-profile/git-hotspots/config.json", '{"limit":1}')
+        profile = self.scratch / "operator-profile"
+        links = self.scratch / "profile-links"
+        links.mkdir()
+        (links / "external").symlink_to("../operator-profile", target_is_directory=True)
+        (links / "second-hop").symlink_to("external", target_is_directory=True)
+        (links / "return-via-checkout").symlink_to("../topic/../operator-profile", target_is_directory=True)
+        (links / "metadata").symlink_to("../main/.git", target_is_directory=True)
+        (links / "loop").symlink_to("loop", target_is_directory=True)
+        (profile / "leaf.cfg").symlink_to("config")
+        links_before = {link: os.readlink(link) for link in (*links.iterdir(), profile / "leaf.cfg")}
+        files_before = {path: path.read_bytes() for path in (profile / "config", profile / "git-hotspots/config.json")}
+        assert (links / "external").resolve(strict=True) == (links / "return-via-checkout").resolve(strict=True) == profile
+
+        old_global, old_xdg = self.env["GIT_CONFIG_GLOBAL"], self.env["XDG_CONFIG_HOME"]
+        try:
+            baseline = self.report(self.repo, "--inspect", "src/a.txt")
+            self.env["GIT_CONFIG_GLOBAL"] = str(profile / "config")
+            direct = self.report(self.repo, "--inspect", "src/a.txt")
+            assert direct["results"][0]["additions"] < baseline["results"][0]["additions"]
+            self.env["GIT_CONFIG_GLOBAL"] = str(links / "external/config")
+            for caller in (self.repo, self.topic):
+                assert self.report(caller, "--inspect", "src/a.txt") == direct
+            for name in ("second-hop/config", "return-via-checkout/config", "metadata/config"):
+                self.env["GIT_CONFIG_GLOBAL"] = str(links / name)
+                self.invoke(self.repo, "--format", "json", ok=False, diagnostic="cannot verify effective Git configuration")
+            self.env["GIT_CONFIG_GLOBAL"] = str(profile / "leaf.cfg")
+            self.invoke(self.repo, "--format", "json", ok=False, diagnostic="cannot verify effective Git configuration")
+            self.env["GIT_CONFIG_GLOBAL"] = old_global
+            self.env["XDG_CONFIG_HOME"] = str(links / "external")
+            assert len(self.report(self.topic)["results"]) == 1
+            for name in ("second-hop", "return-via-checkout", "loop"):
+                self.env["XDG_CONFIG_HOME"] = str(links / name)
+                self.invoke(self.repo, "--format", "json", ok=False, diagnostic="use a direct path or one directory link entirely outside")
+        finally:
+            self.env["GIT_CONFIG_GLOBAL"], self.env["XDG_CONFIG_HOME"] = old_global, old_xdg
+        assert {link: os.readlink(link) for link in links_before} == links_before
+        assert {path: path.read_bytes() for path in files_before} == files_before
+
     def check_metadata_errors(self):
         settings = self.detached / ".config/git-hotspots.json"
         original = settings.read_bytes()
+        baseline = self.report(self.detached)
         settings.write_text("not JSON\n")
-        self.invoke(self.detached, "--format", "json", ok=False, diagnostic="invalid JSON")
+        assert self.report(self.detached) == baseline
         settings.write_bytes(original)
-        for unsafe_parent in (self.detached, self.repo / ".git", self.temp / "nonexistent"):
+        for unsafe_parent in (self.detached, self.topic, self.repo / ".git", self.temp / "nonexistent"):
             self.env["TMPDIR"] = str(unsafe_parent)
             try:
                 self.invoke(self.detached, "--format", "json", ok=False, diagnostic="private Git metadata")

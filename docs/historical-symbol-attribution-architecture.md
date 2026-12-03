@@ -10,7 +10,8 @@ schemas, scoring, provider execution, fixtures, cache behaviour, or runtime
 output.
 
 The selected first implementation path is deterministic, local-only, and
-no-checkout by default. It parses historical Git blobs, intersects changed hunks
+no-checkout. It reads regular pre- and post-image blobs in a bounded
+first-parent window of the resolved history range, intersects changed hunks
 with revision-local symbol ranges, and treats every symbol result as caveated
 evidence. It does not predict defects, score code quality, rank developers,
 assign ownership, or judge maintainers.
@@ -22,8 +23,8 @@ must keep them separate from true historical hunk attribution.
 
 | Layer | Current seam | Meaning | Limits |
 | --- | --- | --- | --- |
-| Current symbol evidence | `src/provider.zig` `CurrentSymbolEvidence` and `src/provider_selection.zig` `attachInspectSymbols` / `attachProjectSymbols` | Parses a current file at HEAD or in the working tree and reports symbol ranges, provider state, confidence, and caveats. | Current-only. It has no lineage, ownership, dependency, snippet, or scoring fields. |
-| Current-line Git evidence | `src/git_line_history.zig` `attachCurrentLineHistory` | Runs local `git blame --incremental` for current symbol line ranges and aggregates last-touch commits at HEAD. | It explains current lines only. Deleted symbols, pre-image ranges, and historical movement are outside this layer. |
+| Current symbol evidence | `src/provider.zig` `CurrentSymbolEvidence` and `src/provider_selection.zig` `attachInspectSymbols` / `attachProjectSymbols` | Parses a bounded regular blob at the integration pin and reports symbol ranges, provider state, confidence, and caveats. | Current-only. It has no lineage, ownership, dependency, snippet, or scoring fields. |
+| Current-line Git evidence | `src/git_line_history.zig` `attachCurrentLineHistory` | Runs local `git blame --incremental` for current symbol line ranges and aggregates last-touch commits at the explicit integration pin. | It explains current lines only. Deleted symbols, pre-image ranges, and historical movement are outside this layer. |
 | Future historical hunk attribution | New internal engine after this spike | Reads local Git history, obtains pre/post blob bytes, parses both revisions, and intersects changed hunks with revision-local symbols. | It remains probabilistic evidence quality, not semantic lineage proof. Unattributed changes fall back to file evidence. |
 
 Existing file-level Git traversal remains the product truth. Relevant current

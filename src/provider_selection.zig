@@ -1,5 +1,6 @@
 const std = @import("std");
 const model = @import("model.zig");
+const provider = @import("provider.zig");
 const tree_sitter_zig = @import("tree_sitter_zig.zig");
 const tree_sitter_go = @import("tree_sitter_go.zig");
 const tree_sitter_python = @import("tree_sitter_python.zig");
@@ -7,7 +8,8 @@ const tree_sitter_javascript = @import("tree_sitter_javascript.zig");
 const tree_sitter_lua = @import("tree_sitter_lua.zig");
 const tree_sitter_rust = @import("tree_sitter_rust.zig");
 const tree_sitter_typescript = @import("tree_sitter_typescript.zig");
-const builtin = @import("builtin");
+const common = @import("tree_sitter_common.zig");
+const Tree = @import("pinned_tree.zig").Tree;
 
 const Extraction = tree_sitter_zig.Extraction;
 
@@ -21,14 +23,21 @@ pub fn isSupportedPath(path: []const u8) bool {
         tree_sitter_typescript.isSupportedPath(path);
 }
 
-fn extractPath(allocator: std.mem.Allocator, io: std.Io, repo_root: []const u8, path: []const u8) !Extraction {
-    if (std.mem.endsWith(u8, path, ".go")) return tree_sitter_go.extractPath(allocator, io, repo_root, path);
-    if (std.mem.endsWith(u8, path, ".py")) return tree_sitter_python.extractPath(allocator, io, repo_root, path);
-    if (tree_sitter_lua.isSupportedPath(path)) return tree_sitter_lua.extractPath(allocator, io, repo_root, path);
-    if (tree_sitter_rust.isSupportedPath(path)) return tree_sitter_rust.extractPath(allocator, io, repo_root, path);
-    if (tree_sitter_javascript.isSupportedJavaScriptPath(path)) return tree_sitter_javascript.extractPath(allocator, io, repo_root, path);
-    if (tree_sitter_typescript.isSupportedPath(path)) return tree_sitter_typescript.extractPath(allocator, io, repo_root, path);
-    return tree_sitter_zig.extractPath(allocator, io, repo_root, path);
+fn extractPinned(allocator: std.mem.Allocator, tree: *const Tree, commit: []const u8, path: []const u8) !Extraction {
+    provider.validateRepoRelativePath(path) catch {
+        // Git can report paths outside the symbol provider's path contract.
+        // Preserve the file report without passing the name or bytes inward.
+        var unavailable = try common.makeExtraction(allocator, "symbol-input", provider.contract_version, "", .unsupported, .unknown, .unknown, &.{"path is outside the current symbol provider's repo-relative path contract"}, &.{});
+        errdefer unavailable.deinit(allocator);
+        common.retargetInput(allocator, &unavailable.provider, try std.fmt.allocPrint(allocator, "commit:{s}:invalid-path", .{commit}));
+        return unavailable;
+    };
+    const source = if (isSupportedPath(path)) try common.readPinnedSource(allocator, tree, path, common.default_max_file_bytes) else null;
+    defer if (source) |bytes| allocator.free(bytes);
+    var extraction = try extractSource(allocator, path, source);
+    errdefer extraction.deinit(allocator);
+    common.retargetInput(allocator, &extraction.provider, try common.pinnedIdentity(allocator, tree, commit, path));
+    return extraction;
 }
 
 pub fn extractHistoricalSource(
@@ -38,18 +47,25 @@ pub fn extractHistoricalSource(
     blob_id: []const u8,
     source: []const u8,
 ) !Extraction {
-    const input: @import("provider.zig").HistoricalProviderInput = .{
+    const input: provider.HistoricalProviderInput = .{
         .path = repo_relative_path,
         .commit_id = commit_id,
         .blob_id = blob_id,
     };
-    var extraction = if (std.mem.endsWith(u8, repo_relative_path, ".go"))
+    var extraction = try extractSource(allocator, repo_relative_path, source);
+    errdefer extraction.deinit(allocator);
+    try common.retargetHistoricalInput(allocator, &extraction, input);
+    return extraction;
+}
+
+fn extractSource(allocator: std.mem.Allocator, repo_relative_path: []const u8, source: ?[]const u8) !Extraction {
+    return if (std.mem.endsWith(u8, repo_relative_path, ".go"))
         try tree_sitter_go.extractSource(allocator, repo_relative_path, source)
     else if (std.mem.endsWith(u8, repo_relative_path, ".py"))
         try tree_sitter_python.extractSource(allocator, repo_relative_path, source)
     else if (tree_sitter_lua.isSupportedPath(repo_relative_path))
         try tree_sitter_lua.extractSource(allocator, repo_relative_path, source)
-    else if (!builtin.is_test and tree_sitter_rust.isSupportedPath(repo_relative_path))
+    else if (tree_sitter_rust.isSupportedPath(repo_relative_path))
         try tree_sitter_rust.extractSource(allocator, repo_relative_path, source)
     else if (tree_sitter_javascript.isSupportedJavaScriptPath(repo_relative_path))
         try tree_sitter_javascript.extractSource(allocator, repo_relative_path, source)
@@ -57,18 +73,15 @@ pub fn extractHistoricalSource(
         try tree_sitter_typescript.extractSource(allocator, repo_relative_path, source)
     else
         try tree_sitter_zig.extractSource(allocator, repo_relative_path, source);
-    errdefer extraction.deinit(allocator);
-    try @import("tree_sitter_common.zig").retargetHistoricalInput(allocator, &extraction, input);
-    return extraction;
 }
 
-pub fn attachInspectSymbols(allocator: std.mem.Allocator, io: std.Io, analysis: *model.Analysis) !void {
+pub fn attachInspectSymbols(allocator: std.mem.Allocator, tree: *const Tree, analysis: *model.Analysis) !void {
     const matched_path = analysis.inspect.?.matched_path;
-    const symbol_report = try extractPath(allocator, io, analysis.repo_root, matched_path);
+    const symbol_report = try extractPinned(allocator, tree, analysis.history.head, matched_path);
     analysis.symbol_report = .{ .provider = symbol_report.provider, .symbols = symbol_report.symbols };
 }
 
-pub fn attachProjectSymbols(allocator: std.mem.Allocator, io: std.Io, analysis: *model.Analysis) !void {
+pub fn attachProjectSymbols(allocator: std.mem.Allocator, tree: *const Tree, analysis: *model.Analysis) !void {
     var files: std.array_list.Managed(model.ProjectSymbolFile) = .init(allocator);
     errdefer {
         for (files.items) |file| {
@@ -99,7 +112,8 @@ pub fn attachProjectSymbols(allocator: std.mem.Allocator, io: std.Io, analysis: 
             unsupported_count += 1;
             continue;
         }
-        const extraction = try extractPath(allocator, io, analysis.repo_root, row.path);
+        var extraction = try extractPinned(allocator, tree, analysis.history.head, row.path);
+        errdefer extraction.deinit(allocator);
         switch (extraction.provider.failure) {
             .unsupported => unsupported_count += 1,
             .unavailable => unavailable_count += 1,
@@ -107,7 +121,8 @@ pub fn attachProjectSymbols(allocator: std.mem.Allocator, io: std.Io, analysis: 
             .skipped => skipped_count += 1,
             .ok => {},
         }
-        try files.append(.{
+        try files.ensureUnusedCapacity(1);
+        files.appendAssumeCapacity(.{
             .file_path = try allocator.dupe(u8, row.path),
             .parent_rank = index + 1,
             .parent_score = row.score.total,

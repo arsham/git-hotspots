@@ -6,6 +6,7 @@ const git_path = @import("git_path.zig");
 const git_history = @import("git_history.zig");
 const git_log = @import("git_log.zig");
 const git_inspect_batches = @import("git_inspect_batches.zig");
+const Tree = @import("pinned_tree.zig").Tree;
 
 pub const AnalyzeError = anyerror;
 
@@ -63,15 +64,15 @@ fn writeTimedProgress(progress: ?*std.Io.Writer, phase: []const u8, started: std
     }
 }
 
-pub fn analyze(allocator: std.mem.Allocator, io: std.Io, cfg: model.Config, investigation: *const Investigation, progress: ?*std.Io.Writer) AnalyzeError!model.Analysis {
-    return analyzeFiles(allocator, io, cfg, investigation, progress, false);
+pub fn analyze(allocator: std.mem.Allocator, io: std.Io, cfg: model.Config, investigation: *const Investigation, tree: *const Tree, progress: ?*std.Io.Writer) AnalyzeError!model.Analysis {
+    return analyzeFiles(allocator, io, cfg, investigation, tree, progress, false);
 }
 
-pub fn analyzeForInspectLinks(allocator: std.mem.Allocator, io: std.Io, cfg: model.Config, investigation: *const Investigation) AnalyzeError!model.Analysis {
-    return analyzeFiles(allocator, io, cfg, investigation, null, true);
+pub fn analyzeForInspectLinks(allocator: std.mem.Allocator, io: std.Io, cfg: model.Config, investigation: *const Investigation, tree: *const Tree) AnalyzeError!model.Analysis {
+    return analyzeFiles(allocator, io, cfg, investigation, tree, null, true);
 }
 
-fn analyzeFiles(allocator: std.mem.Allocator, io: std.Io, cfg: model.Config, investigation: *const Investigation, progress: ?*std.Io.Writer, replay: bool) AnalyzeError!model.Analysis {
+fn analyzeFiles(allocator: std.mem.Allocator, io: std.Io, cfg: model.Config, investigation: *const Investigation, tree: *const Tree, progress: ?*std.Io.Writer, replay: bool) AnalyzeError!model.Analysis {
     const ordinary_inspect = !replay and cfg.isOrdinaryInspect();
     const context = investigation.repo;
     const committed = investigation.committed();
@@ -87,13 +88,6 @@ fn analyzeFiles(allocator: std.mem.Allocator, io: std.Io, cfg: model.Config, inv
     const shallow_out = try committed.ok(allocator, io, &.{ "rev-parse", "--is-shallow-repository" });
     defer allocator.free(shallow_out);
     const is_shallow = isTrueText(shallow_out);
-    const dirty = if (!replay) blk: {
-        // Status describes the caller, not the pinned tree. Don't let it refresh
-        // the index or change the selected bounds for the committed scan.
-        const dirty_out = try investigation.liveStatus(allocator, io, null);
-        defer allocator.free(dirty_out);
-        break :blk dirty_out.len != 0;
-    } else false;
 
     try writeTimedProgress(progress, "repository-check", phase_started, io);
     phase_started = std.Io.Clock.Timestamp.now(io, .awake);
@@ -101,7 +95,7 @@ fn analyzeFiles(allocator: std.mem.Allocator, io: std.Io, cfg: model.Config, inv
 
     var collected: ?git_inspect_batches.Collected = null;
     defer if (collected) |*value| value.deinit(allocator);
-    if (ordinary_inspect and context.isPlainCheckout() and investigation.no_lazy_flag and !is_shallow and !is_partial and !dirty) {
+    if (ordinary_inspect and investigation.no_lazy_flag and !is_shallow and !is_partial) {
         collected = git_inspect_batches.collect(allocator, io, investigation, head_ts) catch |err| switch (err) {
             error.Canceled, error.OutOfMemory => return err,
             // Discard all tentative bytes, not the invocation's selected pin.
@@ -170,7 +164,6 @@ fn analyzeFiles(allocator: std.mem.Allocator, io: std.Io, cfg: model.Config, inv
     }
     if (is_shallow) try git_history.addCaveat(allocator, &caveats, "history is shallow; auto_fetch is false");
     if (is_partial) try git_history.addCaveat(allocator, &caveats, "history may be partial/promisor; auto_fetch is false");
-    if (dirty) try git_history.addCaveat(allocator, &caveats, "dirty worktree detected; ranking uses committed history only");
     if (parser.rename_detected) try git_history.addCaveat(allocator, &caveats, "Git rename lineage is conservative: local --find-renames=40% file edges only; copies, splits, merges, and symbol moves are not tracked");
     if (parser.partial_lineage) try git_history.addCaveat(allocator, &caveats, "some observed rename edges were outside active scope filters; lineage may be partial");
     if (parser.commit_bound_exceeded) try git_history.addCaveat(allocator, &caveats, "Git commit history bound exceeded; older commits skipped; use --since or scope filters to narrow local evidence");
@@ -186,7 +179,10 @@ fn analyzeFiles(allocator: std.mem.Allocator, io: std.Io, cfg: model.Config, inv
     }
 
     var it2 = map.iterator();
-    while (it2.next()) |entry| try git_history.appendResult(allocator, io, &results, context.root, entry.value_ptr.*, head_ts);
+    while (it2.next()) |entry| {
+        const agg = entry.value_ptr.*;
+        try git_history.appendResult(allocator, &results, agg, head_ts, tree.lookup(agg.path));
+    }
     std.mem.sort(model.Result, results.items, {}, scoring.lessThan);
 
     try context.verify(allocator, io);
@@ -235,8 +231,6 @@ fn analyzeFiles(allocator: std.mem.Allocator, io: std.Io, cfg: model.Config, inv
     const scope_exclude_prefixes = try git_history.dupeStringList(allocator, cfg.exclude_prefixes);
     errdefer git_history.freeStringList(allocator, scope_exclude_prefixes);
 
-    const repo_root = try allocator.dupe(u8, context.root);
-    errdefer allocator.free(repo_root);
     const integration_branch = try allocator.dupe(u8, investigation.branch);
     errdefer allocator.free(integration_branch);
     const head_owned = try allocator.dupe(u8, head);
@@ -250,8 +244,7 @@ fn analyzeFiles(allocator: std.mem.Allocator, io: std.Io, cfg: model.Config, inv
     }
     return .{
         .allocator = allocator,
-        .repo_root = repo_root,
-        .history = .{ .head = head_owned, .integration_branch = integration_branch, .head_timestamp = head_ts, .range = range, .is_shallow = is_shallow, .is_partial = is_partial, .dirty_worktree = dirty, .commit_count = commit_count },
+        .history = .{ .head = head_owned, .integration_branch = integration_branch, .head_timestamp = head_ts, .range = range, .is_shallow = is_shallow, .is_partial = is_partial, .commit_count = commit_count },
         .scope = .{ .selected_scope = cfg.scope, .filters_active = cfg.scope != .all or cfg.include_prefixes.len > 0 or cfg.exclude_prefixes.len > 0, .include_prefixes = scope_include_prefixes, .exclude_prefixes = scope_exclude_prefixes, .outside_include_path_count = outside_include_paths.count(), .outside_include_change_count = outside_include_change_count, .excluded_path_count = excluded_paths.count(), .excluded_change_count = excluded_change_count },
         .inspect = inspect,
         .results = rows,

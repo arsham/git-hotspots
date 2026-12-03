@@ -4,6 +4,8 @@ const git = @import("git.zig");
 const git_log = @import("git_log.zig");
 const git_path = @import("git_path.zig");
 const Investigation = @import("git_investigation.zig").Investigation;
+const Tree = @import("pinned_tree.zig").Tree;
+pub const max_settings_bytes = 1024 * 1024;
 const cli = @import("cli.zig");
 const fmt = @import("report_format.zig");
 const eql = std.mem.eql;
@@ -83,14 +85,17 @@ fn validLabel(value: []const u8) bool {
     return true;
 }
 
-fn load(a: std.mem.Allocator, io: std.Io, root: []const u8) !Mapping {
-    const path = try std.fs.path.join(a, &.{ root, ".git-hotspots.json" });
-    const text = std.Io.Dir.cwd().readFileAlloc(io, path, a, .limited(1024 * 1024)) catch |err| switch (err) {
-        error.FileNotFound => return error.ModuleSettingsMissing,
-        error.StreamTooLong => return error.ModuleSettingsTooLarge,
-        error.OutOfMemory => return err,
+fn load(a: std.mem.Allocator, tree: *const Tree) !Mapping {
+    const path = ".git-hotspots.json";
+    const entry = tree.lookup(path) orelse return error.ModuleSettingsMissing;
+    if (entry.kind != .regular) return error.ModuleSettingsNotRegular;
+    if (entry.size) |size| {
+        if (size > max_settings_bytes) return error.ModuleSettingsTooLarge;
+    }
+    const text = tree.readRegular(a, path, max_settings_bytes) catch |err| switch (err) {
+        error.OutOfMemory, error.Canceled => return err,
         else => return error.ModuleSettingsUnreadable,
-    };
+    } orelse return error.ModuleSettingsUnreadable;
     const value = std.json.parseFromSliceLeaky(std.json.Value, a, text, .{}) catch |err| switch (err) {
         error.OutOfMemory => return err,
         else => return error.InvalidModuleSettings,
@@ -354,11 +359,11 @@ fn inspectLink(p: *const Parser, historical: []const u8, files: std.StringHashMa
     return argument;
 }
 
-fn populateLinks(p: *const Parser, io: std.Io, rows: []Row, investigation: *const Investigation) !void {
+fn populateLinks(p: *const Parser, io: std.Io, rows: []Row, investigation: *const Investigation, tree: *const Tree) !void {
     var cfg = p.cfg;
     cfg.modules = null;
     cfg.limit = p.bounds.max_changed_file_rows;
-    var files = git.analyzeForInspectLinks(p.a, io, cfg, investigation) catch |err| switch (err) {
+    var files = git.analyzeForInspectLinks(p.a, io, cfg, investigation, tree) catch |err| switch (err) {
         error.GitFailed, error.InvalidCharacter, error.Overflow => return,
         else => return err,
     };
@@ -408,12 +413,12 @@ const Output = struct {
     caveats: []const []const u8,
 };
 
-pub fn run(gpa: std.mem.Allocator, io: std.Io, cfg: model.Config, investigation: *const Investigation, project_mapping: ?Mapping, writer: *std.Io.Writer, progress: ?*std.Io.Writer) !void {
+pub fn run(gpa: std.mem.Allocator, io: std.Io, cfg: model.Config, investigation: *const Investigation, tree: *const Tree, project_mapping: ?Mapping, writer: *std.Io.Writer, progress: ?*std.Io.Writer) !void {
     var arena = std.heap.ArenaAllocator.init(gpa);
     defer arena.deinit();
     const a = arena.allocator();
     try investigation.repo.verify(a, io);
-    const mapping = if (project_mapping) |mapping| mapping else try load(a, io, investigation.repo.root);
+    const mapping = if (project_mapping) |mapping| mapping else try load(a, tree);
     const modules = mapping.modules;
     const selected: ?usize = switch (cfg.modules.?) {
         .list => null,
@@ -453,7 +458,7 @@ pub fn run(gpa: std.mem.Allocator, io: std.Io, cfg: model.Config, investigation:
     }
     std.mem.sort(Row, rows.items, {}, rowLess);
     const shown = rows.items[0..@min(rows.items.len, cfg.limit)];
-    if (selected != null and shown.len != 0 and !parser.bounded) try populateLinks(&parser, io, shown, investigation);
+    if (selected != null and shown.len != 0 and !parser.bounded) try populateLinks(&parser, io, shown, investigation, tree);
     try investigation.repo.verify(a, io);
 
     var caveats: std.ArrayList([]const u8) = .empty;
@@ -515,7 +520,7 @@ fn renderTable(w: *std.Io.Writer, out: Output) !void {
     try w.writeAll("Unmapped (not ranked)");
     try renderCounts(w, out.unmapped);
     if (out.module != null) {
-        try w.writeAll("Use --inspect PATH with the same scope and range for the file's whole observed history, not only this module contribution.\n");
+        try w.writeAll("Use --inspect PATH with the same pin, scope and range for the file's whole observed history, not only this module contribution.\n");
     } else try w.writeAll("Use --module NAME with the same scope and range to see contributing paths.\n");
     try w.writeAll("Counts are investigation prompts, not judgements. Commit counts are not additive across modules or paths.\n");
     for (out.caveats) |caveat| try w.print("Caveat: {s}\n", .{caveat});

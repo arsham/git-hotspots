@@ -11,7 +11,7 @@ File-level Git-history investigation prompts, not bug predictions or code-qualit
 - Commit count: 2
 - Shallow history: false
 - Partial history: false
-- Dirty worktree: false
+- Worktree status: not checked
 - Auto fetch: false
 - Paths: repo-relative
 
@@ -34,7 +34,7 @@ File-level Git-history investigation prompts, not bug predictions or code-qualit
 
 ## Symbols
 
-Symbols are opt-in current working-tree enrichment only. They do not change score, file order, lineage, confidence, or file-level Git evidence.
+Symbols are opt-in current integration-tree enrichment only. They do not change score, file order, lineage, confidence, or file-level Git evidence.
 
 - Provider: tree\-sitter\-go
 - State: current-only
@@ -47,7 +47,7 @@ Symbols are opt-in current working-tree enrichment only. They do not change scor
 - Human display limit: 2 (explicit)
 - Sort basis: shown first by provider order
 - Caveats:
-  - current working\-tree enrichment only; file\-level Git evidence remains product truth
+  - bounded syntax enrichment only; file\-level Git evidence remains product truth
   - supported subset: package clauses, top\-level functions, methods, struct/interface type specs, and top\-level const/var names
   - range convention: one\-based inclusive lines from the enclosing Go declaration
   - build tags, generated\-file markers, package loading, and cgo are not evaluated
@@ -76,7 +76,7 @@ Symbols are opt-in current working-tree enrichment only. They do not change scor
 - Changes: 2
 - Additions: 26
 - Deletions: 1
-- Current size: 287
+- Pinned regular blob size (bytes): 287
 - Confidence: medium
 - Last commit: a32bd2e6bd6c
 - Lineage: Git rename edges only; no copy, split, merge, symbol, or semantic move tracking

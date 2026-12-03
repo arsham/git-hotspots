@@ -15,7 +15,7 @@ pub const relation_provider_version = "tree-sitter-core@v0.26.9/tree-sitter-go@v
 const max_file_bytes: u64 = 1024 * 1024;
 
 const ok_caveats = [_][]const u8{
-    "current working-tree enrichment only; file-level Git evidence remains product truth",
+    "bounded syntax enrichment only; file-level Git evidence remains product truth",
     "supported subset: package clauses, top-level functions, methods, struct/interface type specs, and top-level const/var names",
     "range convention: one-based inclusive lines from the enclosing Go declaration",
     "build tags, generated-file markers, package loading, and cgo are not evaluated",
@@ -26,7 +26,7 @@ const unsupported_caveats = [_][]const u8{
     "no parser diagnostics or source snippets exposed",
 };
 const unavailable_caveats = [_][]const u8{
-    "current working-tree file unavailable or not a regular bounded file",
+    "pinned source absent, unavailable or not a regular bounded blob",
     "no parser diagnostics, source snippets, absolute paths, remotes, author identities, commit messages, or private repo names exposed",
 };
 const failed_caveats = [_][]const u8{
@@ -62,7 +62,7 @@ const relation_unsupported_caveats = [_][]const u8{
     "no parser diagnostics or source snippets exposed",
 };
 const relation_unavailable_caveats = [_][]const u8{
-    "relation provider unavailable or current working-tree source was not available to the Go relation provider",
+    "relation provider unavailable or pinned source was not available to the Go relation provider",
     "no parser diagnostics, source snippets, absolute paths, remotes, author identities, commit messages, or private repo names exposed",
 };
 const relation_oversized_caveats = [_][]const u8{
@@ -112,24 +112,13 @@ const RelationBuildState = struct {
 
 const NamedEndpointTag = enum { unresolved, external_string };
 
-pub fn extractPath(allocator: std.mem.Allocator, io: std.Io, repo_root: []const u8, repo_relative_path: []const u8) !Extraction {
+pub fn extractSource(allocator: std.mem.Allocator, repo_relative_path: []const u8, input: ?[]const u8) !Extraction {
     try provider.validateRepoRelativePath(repo_relative_path);
     if (!std.mem.endsWith(u8, repo_relative_path, ".go")) {
         return extraction(allocator, repo_relative_path, .unsupported, .unknown, .unknown, &unsupported_caveats, &.{});
     }
 
-    const source = try tree_sitter_common.readBoundedFile(allocator, io, repo_root, repo_relative_path, max_file_bytes) orelse return extraction(allocator, repo_relative_path, .unavailable, .unknown, .unknown, &unavailable_caveats, &.{});
-    defer allocator.free(source);
-
-    return extractSource(allocator, repo_relative_path, source);
-}
-
-pub fn extractSource(allocator: std.mem.Allocator, repo_relative_path: []const u8, source: []const u8) !Extraction {
-    try provider.validateRepoRelativePath(repo_relative_path);
-    if (!std.mem.endsWith(u8, repo_relative_path, ".go")) {
-        return extraction(allocator, repo_relative_path, .unsupported, .unknown, .unknown, &unsupported_caveats, &.{});
-    }
-
+    const source = input orelse return extraction(allocator, repo_relative_path, .unavailable, .unknown, .unknown, &unavailable_caveats, &.{});
     const parser = c.ts_parser_new() orelse return extraction(allocator, repo_relative_path, .failed, .unknown, .low, &failed_caveats, &.{});
     defer c.ts_parser_delete(parser);
 
@@ -246,7 +235,7 @@ fn makeRelationProvider(
     confidence: provider.Confidence,
     caveats: []const []const u8,
 ) !provider.ProviderEvidence {
-    const identity = try std.fmt.allocPrint(allocator, "working-tree:{s}", .{repo_relative_path});
+    const identity = try std.fmt.allocPrint(allocator, "source:{s}", .{repo_relative_path});
     return .{
         .name = relation_provider_name,
         .kind = .relation,

@@ -47,8 +47,7 @@ test "markdown report has stable sections and no raw private root" {
     }};
     const analysis = model.Analysis{
         .allocator = std.testing.allocator,
-        .repo_root = "/private/root",
-        .history = .{ .head = "head123", .integration_branch = "main", .head_timestamp = 999, .range = null, .is_shallow = false, .is_partial = false, .dirty_worktree = true, .commit_count = 3 },
+        .history = .{ .head = "head123", .integration_branch = "main", .head_timestamp = 999, .range = null, .is_shallow = false, .is_partial = false, .commit_count = 3 },
         .scope = .{ .selected_scope = .project, .filters_active = true, .include_prefixes = include_prefixes[0..], .exclude_prefixes = prefixes[0..], .outside_include_path_count = 3, .outside_include_change_count = 4, .excluded_path_count = 2, .excluded_change_count = 5 },
         .results = results[0..],
         .caveats = global_caveats[0..],

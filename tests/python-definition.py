@@ -280,9 +280,11 @@ def cli_tests(exe, tmp, require_pyright):
     repo.mkdir()
     home = tmp / "home"
     home.mkdir()
+    metadata_tmp = tmp / "metadata"
+    metadata_tmp.mkdir(mode=0o700)
     marker = tmp / "poisoned.js"
     marker.write_text(f'throw new Error("{SECRET}");')
-    env = {**os.environ, "HOME": str(home), "XDG_CONFIG_HOME": str(home / "config"),
+    env = {**os.environ, "HOME": str(home), "XDG_CONFIG_HOME": str(home / "config"), "TMPDIR": str(metadata_tmp),
            "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": "/dev/null", "GIT_AUTHOR_NAME": "Fixture",
            "GIT_AUTHOR_EMAIL": "fixture@example.invalid", "GIT_COMMITTER_NAME": "Fixture",
            "GIT_COMMITTER_EMAIL": "fixture@example.invalid", "NODE_OPTIONS": f"--require={marker}"}
@@ -290,7 +292,7 @@ def cli_tests(exe, tmp, require_pyright):
         env.pop(key, None)
 
     def git(*args):
-        subprocess.run(["git", *args], cwd=repo, env=env, check=True, capture_output=True, timeout=15)
+        return subprocess.run(["git", *args], cwd=repo, env=env, check=True, capture_output=True, timeout=15).stdout
 
     git("init", "-q", "-b", "main")
     source_dir = repo / "src"
@@ -303,9 +305,11 @@ def cli_tests(exe, tmp, require_pyright):
     git("mv", "src/draft.py", "src/query.py")
     git("commit", "-qm", "rename fixture")
     target = source_dir / "query.py"
-    snapshot = SOURCE + b"# uncommitted snapshot\r\n"
-    target.write_bytes(snapshot)
-    digest = hashlib.sha256(snapshot).hexdigest()
+    pin = git("rev-parse", "HEAD").decode().strip()
+    blob = git("rev-parse", f"{pin}:src/query.py").decode().strip()
+    decoy = SOURCE + b"# uncommitted snapshot\r\n"
+    target.write_bytes(decoy)
+    digest = hashlib.sha256(SOURCE).hexdigest()
     command = [exe, "--repo", str(repo), "--inspect"]
 
     def inspect(*args, path="src/draft.py", fmt="json", prefix=()):
@@ -329,15 +333,11 @@ def cli_tests(exe, tmp, require_pyright):
         p = subprocess.run([exe, *args], env=env, check=False, capture_output=True, timeout=15)
         assert p.returncode == 2 and not p.stdout and hint.encode() in p.stderr
 
+    pinned = inspect("--definition-at", "6:15")
     if hasattr(os, "geteuid") and os.geteuid() != 0:
         target.chmod(0)
         try:
-            denied = inspect()
-            augmented = inspect("--definition-at", "6:15", "--local-lsp")
-            observed = augmented.pop("definition_at")
-            assert denied == augmented and denied["results"][0]["current_size"] is None
-            assert "path is not present in the caller's worktree" in denied["results"][0]["caveats"]
-            assert observed["syntax"]["status"] == "unavailable" and observed["lsp"]["status"] == "not_run"
+            assert inspect("--definition-at", "6:15") == pinned
         finally:
             target.chmod(0o644)
     else:
@@ -349,13 +349,8 @@ def cli_tests(exe, tmp, require_pyright):
         path_line = next(line for line in section.splitlines() if line.startswith("- Path: "))
         assert path_line == r"- Path: \x3cem\x3e\x26\x09name\x9b.py"
 
-    if sys.platform != "linux":
-        gated = inspect("--definition-at", "6:15", "--local-lsp")["definition_at"]
-        assert gated["syntax"]["status"] == "unavailable" and gated["lsp"]["status"] == "not_run"
-        return
-
     baseline = inspect("--symbols")
-    assert "definition_at" not in baseline and baseline["analysis"]["history"]["dirty_worktree"]
+    assert "definition_at" not in baseline and baseline["analysis"]["history"]["dirty_worktree"] is None
     assert baseline["inspect"]["matched_path"] == "src/query.py"
     assert "Definition at position" not in inspect(fmt="table")
     assert "Definition at position" not in inspect(fmt="markdown")
@@ -365,6 +360,8 @@ def cli_tests(exe, tmp, require_pyright):
     # requested names are unaffected, but definition evidence has only ranges.
     assert augmented == baseline
     assert evidence["path"] == "src/query.py" and evidence["snapshot_sha256"] == digest
+    assert (evidence["commit_id"], evidence["blob_id"]) == (pin, blob)
+    assert baseline["results"][0]["current_size"] == len(SOURCE)
     assert evidence["position"] == {"line": 6, "column": 15}
     assert evidence["syntax"] == {"source": "tree-sitter-python", "status": "found", "occurrence": range_at(6, 12, 18),
                                   "candidates": [range_at(1, 5, 11), range_at(4, 9, 15)], "truncated": False}
@@ -372,7 +369,8 @@ def cli_tests(exe, tmp, require_pyright):
     for fmt in ("table", "markdown"):
         text = inspect("--definition-at", "6:15", fmt=fmt)
         assert all(item in text for item in ("Definition at position", digest, "src/query.py", "6:15", "6:12-6:18",
-                                             "1:5-1:11", "4:9-4:15", "not_requested", "not resolved bindings"))
+                                             "1:5-1:11", "4:9-4:15", "not_requested", "not resolved bindings",
+                                             "current integration-tree snapshot", pin, blob))
     assert inspect("--definition-at", "13:13")["definition_at"]["syntax"]["occurrence"] == range_at(13, 9, 14)
     assert inspect("--definition-at", "15:1")["definition_at"]["syntax"]["candidates"] == []
     for pos, status in [("14:5", "no_call"), ("6:18", "no_call"), ("990:1", "invalid_position"), ("6:99", "invalid_position")]:
@@ -381,44 +379,63 @@ def cli_tests(exe, tmp, require_pyright):
     unsupported = inspect("--definition-at", "1:1", path="note.txt")["definition_at"]
     assert unsupported["syntax"]["status"] == "unsupported" and unsupported["snapshot_sha256"] is None
 
-    target.write_bytes(b"def choose(:\n")
-    assert inspect("--definition-at", "1:5")["definition_at"]["syntax"]["status"] == "invalid_source"
-    target.write_bytes(b"pick()\x00\n")
-    assert inspect("--definition-at", "1:1")["definition_at"]["syntax"]["status"] == "invalid_source"
-    target.write_bytes(b"def pick(): pass\nreturn pick()\n")
-    assert inspect("--definition-at", "2:8")["definition_at"]["syntax"]["status"] == "found"
-    target.write_bytes(b"# coding: latin-1\ndef pick(): pass\npick()\n")
-    assert inspect("--definition-at", "3:1")["definition_at"]["syntax"]["status"] == "found"
-    target.write_bytes(b"x" * (128 * 1024 + 1))
-    assert inspect("--definition-at", "1:1")["definition_at"]["syntax"]["status"] == "unavailable"
-    target.write_bytes(b"def f(): pass\n" * 17 + b"f()\n")
-    capped = inspect("--definition-at", "18:1")["definition_at"]["syntax"]
-    assert capped["truncated"] and len(capped["candidates"]) == 16 and capped["candidates"][-1] == range_at(16, 5, 6)
     target.unlink()
-    assert inspect("--definition-at", "1:1")["definition_at"]["syntax"]["status"] == "unavailable"
+    assert inspect("--definition-at", "6:15") == pinned
     os.mkfifo(target)
-    assert inspect("--definition-at", "1:1")["definition_at"]["syntax"]["status"] == "unavailable"
+    assert inspect("--definition-at", "6:15") == pinned
     target.unlink()
     outside = tmp / "outside"
     outside.mkdir()
-    (outside / target.name).write_bytes(SOURCE)
+    (outside / target.name).write_bytes(b"def decoy(): pass\ndecoy()\n")
     target.symlink_to(outside / target.name)
-    assert inspect("--definition-at", "6:12")["definition_at"]["syntax"]["status"] == "unavailable"
-    if os.geteuid() != 0:
-        (outside / target.name).chmod(0)
-        try:
-            denied = inspect()
-            assert denied["results"][0]["current_size"] is None
-            assert "path is not present in the caller's worktree" in denied["results"][0]["caveats"]
-        finally:
-            (outside / target.name).chmod(0o644)
+    assert inspect("--definition-at", "6:15") == pinned
     target.unlink()
     source_dir.rmdir()
     source_dir.symlink_to(outside)
-    assert inspect("--definition-at", "6:12")["definition_at"]["syntax"]["status"] == "unavailable"
+    assert inspect("--definition-at", "6:15") == pinned
     source_dir.unlink()
     source_dir.mkdir()
-    target.write_bytes(snapshot)
+    target.write_bytes(SOURCE)
+
+    git("switch", "-qc", "variants")
+    git("config", "--local", "git-hotspots.integrationBranch", "variants")
+
+    def commit_variant():
+        git("add", "-A", "--", "src")
+        git("commit", "-qm", "pinned source variant")
+
+    for content, pos, status in [
+        (b"def choose(:\n", "1:5", "invalid_source"),
+        (b"pick()\x00\n", "1:1", "invalid_source"),
+        (b"def pick(): pass\nreturn pick()\n", "2:8", "found"),
+        (b"# coding: latin-1\ndef pick(): pass\npick()\n", "3:1", "found"),
+        (b"x" * (128 * 1024 + 1), "1:1", "unavailable"),
+    ]:
+        target.write_bytes(content)
+        commit_variant()
+        target.write_bytes(decoy)
+        assert inspect("--definition-at", pos)["definition_at"]["syntax"]["status"] == status
+    target.write_bytes(b"def f(): pass\n" * 17 + b"f()\n")
+    commit_variant()
+    capped = inspect("--definition-at", "18:1")["definition_at"]["syntax"]
+    assert capped["truncated"] and len(capped["candidates"]) == 16 and capped["candidates"][-1] == range_at(16, 5, 6)
+    target.unlink()
+    target.symlink_to(outside / target.name)
+    commit_variant()
+    observed = inspect("--definition-at", "2:1")
+    assert observed["definition_at"]["syntax"]["status"] == "unavailable"
+    assert observed["definition_at"]["blob_id"] is None and observed["results"][0]["current_size"] is None
+    assert any("symlink at the integration pin" in c for c in observed["results"][0]["caveats"])
+    target.unlink()
+    commit_variant()
+    target.write_bytes(decoy)
+    observed = inspect("--definition-at", "6:15")
+    assert observed["definition_at"]["syntax"]["status"] == "unavailable"
+    assert "path is absent at the integration pin" in observed["results"][0]["caveats"]
+    target.unlink()
+    git("switch", "-q", "main")
+    git("config", "--local", "--unset", "git-hotspots.integrationBranch")
+    target.write_bytes(decoy)
 
     if not require_pyright:
         return
@@ -438,12 +455,32 @@ def cli_tests(exe, tmp, require_pyright):
     for fmt in ("table", "markdown"):
         text = inspect("--definition-at", "6:15", "--local-lsp", fmt=fmt)
         assert "resolved" in text and "Same-document ranges (1): 4:9-4:15" in text and "matches_candidates" in text
-    print("definition: real isolated Pyright resolved inner and outer shadowing, Unicode, and an assignment disagreement")
+    absent = inspect("--definition-at", "15:1", "--local-lsp")["definition_at"]
+    assert absent["lsp"]["status"] == "no_result" and absent["lsp"]["ranges"] == []
+    assert absent["snapshot_sha256"] == digest and absent["comparison"] == "not_compared"
+    print("definition: real isolated Pyright resolved inner and outer shadowing, Unicode, and an assignment disagreement; no result for an unbound call")
 
     # Probe the same mount builder with a synthetic payload instead of a server.
     # This does not add any alternate command to the product executable.
     adapter = load_adapter()
-    argv = adapter.sandbox(repo, time.monotonic() + 4)
+    argv = adapter.sandbox((repo,), time.monotonic() + 4)
+    selected = adapter.package_mounts((repo,), time.monotonic() + 4)
+    installed = Path(selected[1]).parent
+    for overlap in (installed, installed / "dist"):
+        # Exercise path selection only; do not mount or run any rejected package.
+        try:
+            alternative = adapter.package_mounts((repo, overlap), time.monotonic() + 4)
+        except adapter.Unavailable:
+            pass
+        else:
+            assert not adapter.overlaps(Path(alternative[1]).parent, (overlap,))
+    node = Path("/usr/bin/node").resolve(strict=True)
+    try:
+        adapter.runtime_file(Path("/usr/bin/node"), (repo, node.parent), (Path("/usr/bin"),))
+    except adapter.Unavailable:
+        pass
+    else:
+        raise AssertionError("runtime selection admitted an overlapping protected root")
     hidden = [str(target), str(marker), "/work/input.py", "/etc/passwd", "/run", "/proc/self"]
     probe = f'''const fs = require("node:fs");
         if ({json.dumps(hidden)}.some(p => fs.existsSync(p))) process.exit(1);
@@ -460,7 +497,8 @@ def cli_tests(exe, tmp, require_pyright):
     python = str(Path("/usr/bin/python3").resolve())
     unavailable = inspect("--symbols", "--definition-at", "6:15", "--local-lsp", prefix=(
         "/usr/bin/bwrap", "--unshare-all", "--die-with-parent", "--ro-bind", "/", "/",
-        "--dev", "/dev", "--proc", "/proc", "--ro-bind", str(marker), python, "--",
+        "--dev", "/dev", "--proc", "/proc", "--bind", str(metadata_tmp), str(metadata_tmp),
+        "--ro-bind", str(marker), python, "--",
     ))
     observed = unavailable.pop("definition_at")
     assert baseline == unavailable and observed["syntax"] == evidence["syntax"]

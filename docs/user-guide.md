@@ -66,19 +66,30 @@ Use one literal UTF-8 local branch name, not `HEAD`, a `refs/...` name, a remote
 or a revision expression. The branch must already exist locally, but need not
 be checked out. Per-worktree config, includes (including conditional includes),
 global config and environment overrides do not select this branch. The command
-never checks out the branch, creates a worktree, or fetches missing objects.
+never checks out the branch or creates a worktree, and Git transport is denied.
 
 Each invocation resolves the branch to one full commit ID. File reports and
 inspect put `integration_branch` beside `head` in `analysis.history`; module
 reports put them in `history`. Table and Markdown show the branch and pin too.
 Check both fields when comparing separate commands: the next invocation may
 see a newer tip. Committed history uses repository-wide Git config, without
-per-worktree config or `includeIf.onbranch` from any checkout. Project settings
-and legacy module mappings, file sizes, dirty status and optional current
-providers still read the caller's worktree. Dirty status detects Gitlink
-commit changes but does not inspect uncommitted changes inside submodules.
-Those fields, and confidence where a file is absent locally, may differ across
-checkouts.
+per-worktree config or `includeIf.onbranch` from any checkout. Repository
+redirects such as `GIT_DIR` and `GIT_WORK_TREE` do not override `--repo`.
+The command declines if it cannot verify the registered worktree locations,
+if any registered worktree is inside Git metadata, or if effective Git
+configuration comes from a checkout. Ordinary shared Git metadata and external
+operator files are allowed, including Git includes. Paths to effective policy
+files can use one symbolic link to an external directory, including a relative
+target with `..`, if the link and every step stay outside registered worktrees
+and Git metadata. A final path outside the checkout is not enough. Use a
+direct path if the route cannot be verified. The same pin
+supplies project settings, legacy module mappings, file sizes and optional
+current provider bytes. The caller's working tree locates the repository; its
+files, index and status are not evidence. The same pin and effective options
+produce the same report regardless of the caller, with the optional Pyright
+observation conditional on the same installed backend being available. If Git
+cannot supply the pinned tree or an attribute blob needed for committed diffs,
+the command stops rather than reporting a partial tree or guessing at churn.
 
 ### Limit the integration history
 
@@ -183,9 +194,14 @@ than a full-history run.
 The optional user file is `git-hotspots/config.json` under an absolute
 `XDG_CONFIG_HOME`. If that variable is unset, empty or relative, the file is
 under `$HOME/.config` when `HOME` is absolute; otherwise there is no user file.
-The project file is `.config/git-hotspots.json` at the target worktree root,
-even when `--repo` names a subdirectory. Missing files are normal; the command
-never creates or rewrites settings.
+Commit the project file, `.config/git-hotspots.json`, at the repository root
+on the selected integration branch. `--repo` can name any worktree or
+subdirectory in that repository. A path absent at the pin is normal; the
+command never creates or rewrites settings. User settings stay local to the
+operator and do not need to be committed. Keep the user file outside every
+registered worktree and its Git metadata. Direct paths and one verifiable
+external directory link are supported, as for Git policy files. A missing file
+under an ordinary directory still means no user settings.
 
 Sources apply in order: defaults, user file, project file, environment and CLI.
 Every loaded source is validated, even if a later source overrides it. `limit`
@@ -200,8 +216,9 @@ explicit `--limit` with `--inspect` remains invalid.
 A project file can also contain `modules`. Both files may include an optional
 string `$schema` as inert metadata: the runtime never opens or fetches it.
 Unknown keys, duplicate keys, unreadable or over-1 MiB files and invalid values
-fail with a diagnostic on stderr and no report. Help, version and explain do not
-load settings. Example project file:
+fail with a diagnostic on stderr and no report. Project files must be regular
+blobs: a symlink, gitlink, directory or missing blob object is not an absent
+setting. Help, version and explain do not load settings. Example project file:
 
 ```json
 {"limit": 5, "exclude-prefix": ["vendor/"], "modules": {"Core": ["src"]}}
@@ -230,33 +247,41 @@ references.
 
 ## Investigate saved modules
 
-Save a `modules` object in `.config/git-hotspots.json` at the repository root:
+Add a `modules` object to `.config/git-hotspots.json` at the repository root
+and commit it on the integration branch:
 
 ```json
 {"modules": {"Core": ["src", "lib"], "Docs": ["docs"]}}
 ```
 
 If `modules` is absent, module commands fall back to the legacy root
-`.git-hotspots.json`, whose entire contents are the mapping:
+`.git-hotspots.json` committed at the same pin. Its entire contents are the
+mapping:
 
 ```json
 {"Core": ["src", "lib"], "Docs": ["docs"]}
 ```
 
-If neither is present, the diagnostic directs you to add `modules` to the
-project file.
+If neither is present, the diagnostic directs you to commit `modules` in the
+project file. A selected but invalid or unavailable file fails instead of
+falling back to a checkout copy or treating the mapping as absent.
 
 Use unique, non-empty names that do not start with `-`, and non-empty arrays
 of repo-relative directory names with `/` separators. A trailing `/` is
 optional. Absolute paths, empty, `.` and `..` components, control characters,
 backslashes and colons are invalid. A directory can appear only once; nested
 assignments are invalid even within the same module. Historical directories
-need not exist in the working tree. A present project `modules` replaces the
+need not exist at the integration pin. A present project `modules` replaces the
 legacy mapping, even when empty; the unselected legacy file is not opened.
 Project mappings are validated even for ordinary file reports. A mapping of
 `{}` is valid and empty.
 
+For example, while on the chosen integration branch, save the modern file and
+commit it before running the module commands:
+
 ```sh
+git add .config/git-hotspots.json
+git commit -m "Configure hotspot modules"
 ./zig-out/bin/git-hotspots --repo . --modules --limit 5
 ./zig-out/bin/git-hotspots --repo . --module Core --limit 5
 ```
@@ -271,8 +296,10 @@ paths recorded in each commit. Commit frequencies are not additive across
 paths or modules. Unmapped activity is always separate, not a ranked module.
 
 Copy an available inspect path to `--inspect` with the same repository,
-`--since` and scope filters, without `--limit`. It shows the file's whole
-observed history in that selection, not its module contribution. A link may
+`--since` and scope filters, without `--limit`. Compare the branch and full
+pin in the two reports: the branch is resolved again on each invocation. With
+the same pin and effective scope, inspect shows the file's whole observed
+history in that selection, not its module contribution. A link may
 be unavailable when the old and new paths cross a scope boundary, a path was
 reused, the file resolver is ambiguous, or evidence is incomplete. The
 historical contribution remains visible. These counts are investigation
@@ -281,22 +308,25 @@ prompts, not explanations for why a file or module changed.
 Module reports support table (default) and JSON. Keep `--limit`, `--since`,
 `--scope`, prefix filters and `--progress` if useful; do not combine module
 modes with one another, `--inspect`, Markdown, or symbol options. Module
-history is local and does not fetch missing objects. A shallow boundary can
+history is local, with Git transport denied. A shallow boundary can
 appear as additions in Git's observed diff;
 those lines are not evidence that the file was first created there.
 
 ### Script a module drill-down
 
 1. Run `git-hotspots --repo PATH --modules --limit 1 --format json`. Check
-   the exit status, then take the first `rows[].name` if `rows` is not empty.
+   the exit status and `schema_version: "1"`, then take the first
+   `rows[].name` if `rows` is not empty.
 2. With the same repository, range and scope, run `--module NAME --limit 1
-   --format json` using that name as one argument. The first `rows[].name` is
+   --format json` using that name as one argument. This also returns schema
+   `"1"`. The first `rows[].name` is
    the historical path, and `rows[].inspect_path` is the exact argument to
    pass to `--inspect` if non-null. Pass arguments directly, not through shell
    interpolation.
 3. For a non-null link, use `--inspect PATH --format json` with the same
-   selection and no `--limit`. Verify that `integration_branch` and the full
-   `head` match across the reports. Read the file report's `results[0].path`
+   selection and no `--limit`. Use the file decoder for schema `"2"`, not the
+   module decoder. Verify that `integration_branch` and the full `head` match
+   across the reports. Read the file report's `results[0].path`
    and `results[0].change_count`, not the module contribution's counters.
 
 Module JSON has `schema_version: "1"` and `mode` (`modules` or `module`). In
@@ -355,11 +385,9 @@ The first command finds the call occurrence and same-spelling `def` and `class`
 names in source order. It does not resolve scope or binding. An empty candidate
 list can be useful: the call could refer to an assignment, an import or a
 builtin. This check needs no external language tooling. It reads one UTF-8
-regular file up to 128 KiB from the current working tree (including uncommitted
-changes), rejecting symlinks in its path. Snapshot support requires Linux with
-`openat2` and `/proc/self/fd` to pin the regular file before opening it for
-reading. On other platforms the snapshot is unavailable; Git inspection still
-runs.
+regular blob up to 128 KiB at the integration pin. It never follows symlinks or
+gitlinks, or uses checkout bytes. Syntax does not need Linux; the optional
+isolated Pyright backend does.
 
 `--local-lsp` requests one definition from Pyright using the same snapshot. It
 is never saved or run by default. This needs Linux with unprivileged Bubblewrap,
@@ -367,14 +395,16 @@ system Python 3.9+ and Node, and a trusted Pyright package in the system npm or
 local-account Mason layout described in the
 [developer guide](developer-guide.md#python-definition-proof). Pyright receives
 an in-memory document with a synthetic URI, no workspace, checkout, inherited
-configuration, or host network. No downloads, project indexing or unsandboxed
+configuration, or host network. Runtime and package paths must not overlap a
+registered worktree or its Git metadata, including when reached via symlinks. No downloads, project indexing or unsandboxed
 retry are attempted. It cannot establish full-project bindings or past
 behaviour. Missing or unsuccessful provider evidence does not discard the
 syntax observation or change Git results, renames, score, rank or symbol rows.
 
 JSON adds `definition_at` only when requested. It contains the matched `path`,
-selected `position`, `basis`, `coordinates`, `snapshot_sha256` (null if no
-snapshot), two separate observations and their `comparison`. Table and
+selected `position`, `basis`, `coordinates`, `commit_id`, `blob_id` (null if
+no regular blob was selected), `snapshot_sha256` (null if no bytes were read),
+two separate observations and their `comparison`. Table and
 Markdown show the same evidence. Ranges have `start` and `end` points, each with
 `line` and `column`. Neither view exports source snippets, foreign URIs or raw
 provider diagnostics.
@@ -385,7 +415,7 @@ provider diagnostics.
   the snapshot failed the UTF-8, NUL, line-ending or Tree-sitter parse checks.
   These checks do not validate Python compiler semantics or interpret encoding
   declarations. `unsupported` means not a `.py` file; `unavailable` covers
-  missing, unsafe or oversized input and unsupported snapshot platforms;
+  absent, unavailable, non-regular or oversized pinned source;
   `failed` means syntax extraction could not run.
 - `lsp.status`: `not_requested` means no opt-in, `not_run` means no admitted
   occurrence, and `unavailable`, `timed_out` and `failed` identify different
@@ -402,10 +432,17 @@ provider diagnostics.
 
 ### Add current symbols
 
-Use `--symbols` when you want current working-tree symbol evidence for supported
-file types. Without `--inspect`, provider output is attached to supported files
-among the retained ranked hotspots. With `--inspect PATH`, provider output stays
-focused on the matched inspected file:
+Use `--symbols` when you want current integration-tree symbol evidence for
+supported file types. Providers read bounded regular blobs (up to 1 MiB).
+Table and Markdown show the integration pin and repo-relative file path, but
+not the blob ID in symbol-only output. For the full commit, blob and path
+identity of a regular input, use `--format json` and read the symbol provider's
+`provenance.input`. The separate `--definition-at` section reports its own
+commit ID, blob ID and snapshot digest when available. Git can report paths
+with control bytes, such as literal tabs, but symbol and relation providers do
+not admit those names. Without `--inspect`, provider output is attached to
+supported files among the retained ranked hotspots. With `--inspect PATH`,
+provider output stays focused on the matched inspected file:
 
 ```sh
 ./zig-out/bin/git-hotspots --repo . --symbols --format markdown
@@ -439,14 +476,14 @@ Detailed provider capability matrix (evidence and explicit boundaries):
 
 | Language lane             | Inspected paths                        | `--symbols` provider     | `--symbols` evidence                                             | `--symbol-line-history` evidence               | `--historical-symbols` evidence                                                        | `--symbol-relationships` evidence                                | Explicit boundary                                                                                                                                                    |
 | ------------------------- | -------------------------------------- | ------------------------ | ---------------------------------------------------------------- | ---------------------------------------------- | -------------------------------------------------------------------------------------- | ---------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Zig                       | `.zig`                                 | `tree-sitter-zig`        | current working-tree symbols for the matched file                | current-line Git evidence for pinned line ranges | revision-local hunk attribution through `tree-sitter-zig` when parsing succeeds        | public opt-in `tree-sitter-zig-relations` syntax evidence        | no packages, build graph, comptime, generated-code truth, dependencies, semantic moves, true semantic lineage, scoring, or ownership claims                          |
-| Go                        | `.go`                                  | `tree-sitter-go`         | current working-tree symbols for the matched file                | current-line Git evidence for pinned line ranges | revision-local hunk attribution through `tree-sitter-go` when parsing succeeds         | public opt-in `tree-sitter-go-relations` syntax evidence         | no packages, modules, build tags, cgo, dependency graphs, method-set or interface semantics, true semantic lineage, scoring, or ownership claims                     |
-| Python                    | `.py`                                  | `tree-sitter-python`     | current working-tree symbols for the matched file                | current-line Git evidence for pinned line ranges | revision-local hunk attribution through `tree-sitter-python` when parsing succeeds     | public opt-in `tree-sitter-python-relations` syntax evidence     | no imports, packages, virtual environments, dependency graphs, generated-source policy, call-graph truth, scoring, or ownership claims                               |
-| JavaScript                | `.js`, `.mjs`, `.cjs`, admitted `.jsx` | `tree-sitter-javascript` | current working-tree symbols for the matched file                | current-line Git evidence for pinned line ranges | revision-local hunk attribution through `tree-sitter-javascript` when parsing succeeds | public opt-in `tree-sitter-javascript-relations` syntax evidence | no Node, packages, workspaces, module resolution, TypeScript, TSX, dependency graphs, call-graph truth, scoring, or ownership claims                                 |
-| Lua                       | `.lua`                                 | `tree-sitter-lua`        | current working-tree symbols for the matched file                | current-line Git evidence for pinned line ranges | revision-local hunk attribution through `tree-sitter-lua` when parsing succeeds        | public opt-in `tree-sitter-lua-relations` syntax evidence        | no package, require, runtime module resolution, metatables, dynamic table keys, dependency graphs, runtime execution, scoring, or ownership claims                   |
-| Rust                      | `.rs`                                  | `tree-sitter-rust`       | current working-tree symbols for the matched file                | current-line Git evidence for pinned line ranges | revision-local hunk attribution through `tree-sitter-rust` when parsing succeeds       | public opt-in `tree-sitter-rust-relations` syntax evidence       | no Cargo, crates, module resolution, macro expansion output, cfg feature selection, type checking, dependency graphs, call-graph truth, scoring, or ownership claims |
-| TypeScript                | `.ts`, `.mts`, `.cts`                  | `tree-sitter-typescript` | current working-tree symbols for the matched file                | current-line Git evidence for pinned line ranges | revision-local hunk attribution through `tree-sitter-typescript` when parsing succeeds | public opt-in `tree-sitter-typescript-relations` syntax evidence | no packages, workspaces, tsconfig, module resolution, type checking, dependency graphs, cache, call-graph truth, scoring, or ownership claims                        |
-| TSX                       | `.tsx`                                 | `tree-sitter-tsx`        | current working-tree symbols for the matched file                | current-line Git evidence for pinned line ranges | revision-local hunk attribution through `tree-sitter-tsx` when parsing succeeds        | public opt-in `tree-sitter-tsx-relations` syntax evidence        | no React, DOM, packages, type analysis, dependency graphs, cache, call-graph truth, scoring, or ownership claims                                                     |
+| Zig                       | `.zig`                                 | `tree-sitter-zig`        | current integration-tree symbols for the matched file            | current-line Git evidence for pinned line ranges | revision-local hunk attribution through `tree-sitter-zig` when parsing succeeds        | public opt-in `tree-sitter-zig-relations` syntax evidence        | no packages, build graph, comptime, generated-code truth, dependencies, semantic moves, true semantic lineage, scoring, or ownership claims                          |
+| Go                        | `.go`                                  | `tree-sitter-go`         | current integration-tree symbols for the matched file            | current-line Git evidence for pinned line ranges | revision-local hunk attribution through `tree-sitter-go` when parsing succeeds         | public opt-in `tree-sitter-go-relations` syntax evidence         | no packages, modules, build tags, cgo, dependency graphs, method-set or interface semantics, true semantic lineage, scoring, or ownership claims                     |
+| Python                    | `.py`                                  | `tree-sitter-python`     | current integration-tree symbols for the matched file            | current-line Git evidence for pinned line ranges | revision-local hunk attribution through `tree-sitter-python` when parsing succeeds     | public opt-in `tree-sitter-python-relations` syntax evidence     | no imports, packages, virtual environments, dependency graphs, generated-source policy, call-graph truth, scoring, or ownership claims                               |
+| JavaScript                | `.js`, `.mjs`, `.cjs`, admitted `.jsx` | `tree-sitter-javascript` | current integration-tree symbols for the matched file            | current-line Git evidence for pinned line ranges | revision-local hunk attribution through `tree-sitter-javascript` when parsing succeeds | public opt-in `tree-sitter-javascript-relations` syntax evidence | no Node, packages, workspaces, module resolution, TypeScript, TSX, dependency graphs, call-graph truth, scoring, or ownership claims                                 |
+| Lua                       | `.lua`                                 | `tree-sitter-lua`        | current integration-tree symbols for the matched file            | current-line Git evidence for pinned line ranges | revision-local hunk attribution through `tree-sitter-lua` when parsing succeeds        | public opt-in `tree-sitter-lua-relations` syntax evidence        | no package, require, runtime module resolution, metatables, dynamic table keys, dependency graphs, runtime execution, scoring, or ownership claims                   |
+| Rust                      | `.rs`                                  | `tree-sitter-rust`       | current integration-tree symbols for the matched file            | current-line Git evidence for pinned line ranges | revision-local hunk attribution through `tree-sitter-rust` when parsing succeeds       | public opt-in `tree-sitter-rust-relations` syntax evidence       | no Cargo, crates, module resolution, macro expansion output, cfg feature selection, type checking, dependency graphs, call-graph truth, scoring, or ownership claims |
+| TypeScript                | `.ts`, `.mts`, `.cts`                  | `tree-sitter-typescript` | current integration-tree symbols for the matched file            | current-line Git evidence for pinned line ranges | revision-local hunk attribution through `tree-sitter-typescript` when parsing succeeds | public opt-in `tree-sitter-typescript-relations` syntax evidence | no packages, workspaces, tsconfig, module resolution, type checking, dependency graphs, cache, call-graph truth, scoring, or ownership claims                        |
+| TSX                       | `.tsx`                                 | `tree-sitter-tsx`        | current integration-tree symbols for the matched file            | current-line Git evidence for pinned line ranges | revision-local hunk attribution through `tree-sitter-tsx` when parsing succeeds        | public opt-in `tree-sitter-tsx-relations` syntax evidence        | no React, DOM, packages, type analysis, dependency graphs, cache, call-graph truth, scoring, or ownership claims                                                     |
 | Unsupported current files | all other paths                        | unsupported fallback     | provider reports `unsupported` and keeps inspected file evidence | no current-line evidence                       | file-level fallback only when retained by historical attribution                       | unsupported                                                      | no parser diagnostics, source snippets, parsed symbols, relationship support, or scoring claims                                                                      |
 
 Rust support is syntax-only for the inspected `.rs` file. It does not evaluate
@@ -456,17 +493,19 @@ feature selection, type checking, dependency graphs, or semantic Rust meaning.
 ### Add current-line history
 
 Use `--symbol-line-history` when you also want current-line Git evidence for
-symbol line ranges whose live file bytes match the integration pin:
+symbol line ranges derived from the blob at the integration pin:
 
 ```sh
 ./zig-out/bin/git-hotspots --repo . --symbols --symbol-line-history --format markdown
 ./zig-out/bin/git-hotspots --repo . --inspect src/main.zig --symbols --symbol-line-history --format markdown
 ```
 
-Current-line evidence describes lines at the integration pin, not true symbol
-history, historical identity tracking, or semantic ownership. It is not a
-`--since` churn count. Shallow, partial, dirty, unsupported, symlinked, missing,
-mismatched or too-large files report caveats instead of expanding scope.
+Git blame runs at the explicit integration commit on the same blob used for
+symbol ranges. It describes last touch for those lines, not true symbol
+history, historical identity tracking, or semantic ownership. It is not limited
+by `--since`. Shallow or partial history can caveat the evidence; absent,
+unavailable, unsupported, non-regular or oversized inputs do not produce
+symbol ranges for this step.
 
 ### Attribute historical hunks
 
@@ -478,8 +517,10 @@ attribution for retained ranked-file candidates:
 ./zig-out/bin/git-hotspots --repo . --inspect src/main.zig --symbols --historical-symbols --format json
 ```
 
-Historical symbol evidence reports revision-local symbols when the provider can
-parse the historical blob, and file-level fallbacks when it cannot. It is not
+Historical symbol evidence uses regular pre- and post-image blobs from a
+bounded first-parent window of the selected history (`--since` applies). It
+reports revision-local symbols when the provider can parse those blobs, and
+file-level fallbacks when it cannot. It is not
 semantic symbol lineage, reference/use analysis, ownership, bug prediction,
 scoring replacement, or a ranking input.
 
@@ -696,7 +737,7 @@ In JSON, the same row is under `symbol_relationships.records[]`:
   "evidence_basis": "go top-level declaration containment",
   "provider": {
     "name": "tree-sitter-go-relations",
-    "input": "working-tree:src/example.go"
+    "input": "commit:<commit-id>:blob:<blob-id>:path:src/example.go"
   },
   "freshness": "fresh",
   "failure": "ok",
@@ -738,7 +779,7 @@ call-graph truth.
 
 1. Start with file hotspots to choose a small set of files that changed often,
    recently, with churn, or with repeated co-change evidence.
-2. Add `--symbols` to see current working-tree structure for supported files.
+2. Add `--symbols` to see current integration-tree structure for supported files.
 3. Add `--symbol-line-history` when the current symbol line ranges need local
    Git context at the integration pin.
 4. Add `--historical-symbols` when changed hunks need revision-local symbol or
@@ -821,10 +862,11 @@ Run `git-hotspots --explain` for the static scoring contract. The score adds
 frequency (`change_count * 10`), churn (`min((additions + deletions) / 25,
 40)`), recency (20 at the integration pin's timestamp, decaying by age in days to
 0), and co-change (`min(cochange_total * 2, 20)`). Confidence is high for at
-least three changes without caveats, medium for at least two, and low otherwise.
-Caveats include shallow or partial history, dirty worktrees, binary or non-text
-churn, large commits, rename lineage, scope-partial lineage, and paths absent
-from the caller's worktree.
+least three changes without history row caveats, medium for at least two, and
+low otherwise. Caveats include shallow or partial history, binary or non-text
+churn, large commits, rename lineage and scope-partial lineage. A separate
+metadata caveat can identify absent, non-regular or unavailable paths at the
+integration pin without affecting history confidence.
 
 Reports include:
 
@@ -840,14 +882,47 @@ Reports include:
 Confidence is a caveated evidence summary, not a correctness score. Co-change
 means files changed in the same commits; it is not dependency analysis.
 
+### JSON compatibility: current means pinned
+
+Select the decoder by report kind and `schema_version`. File ranking and
+inspect JSON moved from `"1"` to `"2"`. Module list and detail JSON still use
+`"1"` with their existing structure and no worktree status field.
+
+| File JSON field | Version `"1"` | Version `"2"` |
+| --- | --- | --- |
+| `analysis.history.dirty_worktree` | Boolean from a status check of the caller's worktree | Always `null`: status not checked, not clean |
+| `results[].current_size` | Caller worktree size in bytes or `null` | Pinned regular blob size in bytes, or `null` if absent, non-regular or unavailable; see row caveats |
+| `definition_at.commit_id` and `definition_at.blob_id` | Not present | When `definition_at` is requested, a commit ID string and a blob ID string or `null` if no regular blob was selected |
+
+`definition_at.snapshot_sha256` remains a string or `null`, but now describes
+pinned bytes rather than the caller's worktree snapshot. The command does not
+read status to provide a version `"1"` fallback. Like module v1 path names,
+file v2 names are UTF-8 strings when possible, otherwise arrays of byte values
+(0-255), for example `[97, 255, 46, 112, 121]`. Decode both forms for paths,
+aliases, co-changes, scope prefixes, and provider identities or endpoints
+containing such bytes. Do not substitute replacement characters or discard
+these fields.
+
+Current symbol and relation provider identity uses
+`commit:<commit-id>:blob:<blob-id>:path:<repo-relative-path>` for regular
+entries. If none was selected it omits the `blob` component. Availability and
+parse success are indicated by provider state, not by the presence of an ID.
+Historical symbols keep their revision-local attribution. The existing
+`current-line-range-at-head` basis means the reported integration `head`, and
+the legacy `uncommitted_or_unblamable_line_count` field now counts only
+unblamable lines. No uncommitted lines are inputs.
+
 ## Privacy and local-first caveats
 
 Runtime behaviour stays local-first by default. The CLI reads local Git
-history and does not fetch, pull, push, upload source, contact remotes, emit
-telemetry, or rely on runtime AI judgement for hotspot truth.
+history without Git transport, uploads, remote contact, telemetry or runtime
+AI judgement. Older Git may start a lazy-fetch child for a missing object, but
+transport is denied and no object is retrieved.
 
 An investigation creates one owner-private temporary Git metadata directory
-under `TMPDIR` (default `/tmp`) outside the input worktree and Git directories.
+under `TMPDIR` (default `/tmp`) outside all registered worktrees and Git
+metadata. Use a temporary directory with trusted ancestry; the safety check on
+the canonical parent is not protection against concurrent path replacement.
 It contains two small files, a detached placeholder `HEAD` and a pointer to the
 shared Git directory. It does not copy configuration, objects, source or
 reports. It is not a registered worktree or a cache. The tool removes its files

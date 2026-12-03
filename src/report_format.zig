@@ -156,6 +156,9 @@ pub fn markdownText(writer: anytype, value: []const u8) !void {
 }
 
 pub fn jsonString(writer: anytype, value: []const u8) !void {
+    // Match the module renderer: Git names need not be UTF-8. Preserve their
+    // original bytes as a JSON array rather than emitting invalid JSON.
+    if (!std.unicode.utf8ValidateSlice(value)) return std.json.Stringify.value(value, .{}, writer);
     try writer.writeByte('"');
     for (value) |c| switch (c) {
         '"' => try writer.writeAll("\\\""),
@@ -174,6 +177,9 @@ test "json string escapes paths" {
     defer aw.deinit();
     try jsonString(&aw.writer, "a b/é\t\\q\"");
     try std.testing.expectEqualStrings("\"a b/é\\t\\\\q\\\"\"", aw.written());
+    aw.clearRetainingCapacity();
+    try jsonString(&aw.writer, "x\xff\n");
+    try std.testing.expectEqualStrings("[120,255,10]", aw.written());
 }
 
 test "markdown text escapes markdown and control characters" {

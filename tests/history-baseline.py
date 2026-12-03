@@ -6,7 +6,7 @@ import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-PIN = "ab77efede092bfd831420cd431a8c66627cc1285"
+PIN = "fe5e9425995cad3566ed7fff9d93a29dae9bee33"
 
 
 def main():
@@ -15,8 +15,6 @@ def main():
         scratch = Path(tmp)
         repo = scratch / "repo"
         subprocess.run(["sh", str(ROOT / "tests/fixtures/module-repo.sh"), str(repo)], check=True)
-        # The generator writes an untracked module mapping; this is a file report.
-        (repo / ".git-hotspots.json").unlink()
         oracle = scratch / "oracle.json"
         command = [sys.executable, str(ROOT / "tools/history-baseline.py"), "--exe", str(exe),
                    "--repo", str(repo), "--pin", PIN]

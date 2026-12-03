@@ -106,7 +106,6 @@ fn appendCandidate(
 fn addAnalysisCaveats(allocator: std.mem.Allocator, caveats: *std.ArrayList([]const u8), analysis: model.Analysis) !void {
     if (analysis.history.is_shallow) try appendOwnedCaveat(allocator, caveats, "historical symbol integration may be incomplete: repository history is shallow; auto_fetch is false");
     if (analysis.history.is_partial) try appendOwnedCaveat(allocator, caveats, "historical symbol integration may be incomplete: repository history may be partial/promisor; auto_fetch is false");
-    if (analysis.history.dirty_worktree) try appendOwnedCaveat(allocator, caveats, "dirty worktree detected; historical symbol integration uses committed local history only");
 }
 
 fn appendOwnedCaveat(allocator: std.mem.Allocator, caveats: *std.ArrayList([]const u8), caveat: []const u8) !void {
@@ -185,7 +184,9 @@ test "integrated historical symbol pipeline uses retained ranked-file candidates
     const env: std.process.Environ.Map = .init(a);
     const investigation = try Investigation.select(a, io, repo, null, &env);
     defer investigation.deinit(io);
-    var analysis = try git.analyze(allocator, io, .{ .repo_path = repo, .limit = 10, .scope = .all }, &investigation, null);
+    var tree = try @import("pinned_tree.zig").Tree.init(allocator, io, &investigation);
+    defer tree.deinit();
+    var analysis = try git.analyze(allocator, io, .{ .repo_path = repo, .limit = 10, .scope = .all }, &investigation, &tree, null);
     defer analysis.deinit();
 
     try attach(allocator, io, &investigation, &analysis, .{ .attribution = .{ .bounds = .{ .max_blob_bytes = 180 }, .max_sample_commits = 2 } });
@@ -239,7 +240,9 @@ test "integrated historical symbol pipeline applies internal bounds" {
     const env: std.process.Environ.Map = .init(a);
     const investigation = try Investigation.select(a, io, repo, null, &env);
     defer investigation.deinit(io);
-    var analysis = try git.analyze(allocator, io, .{ .repo_path = repo, .limit = 10, .scope = .all }, &investigation, null);
+    var tree = try @import("pinned_tree.zig").Tree.init(allocator, io, &investigation);
+    defer tree.deinit();
+    var analysis = try git.analyze(allocator, io, .{ .repo_path = repo, .limit = 10, .scope = .all }, &investigation, &tree, null);
     defer analysis.deinit();
 
     try attach(allocator, io, &investigation, &analysis, .{
@@ -318,7 +321,9 @@ test "inspect analysis does not reintroduce other ranked file candidates" {
     const env: std.process.Environ.Map = .init(a);
     const investigation = try Investigation.select(a, io, repo, null, &env);
     defer investigation.deinit(io);
-    var analysis = try git.analyze(allocator, io, .{ .repo_path = repo, .inspect_path = "src/renamed.zig", .scope = .all }, &investigation, null);
+    var tree = try @import("pinned_tree.zig").Tree.init(allocator, io, &investigation);
+    defer tree.deinit();
+    var analysis = try git.analyze(allocator, io, .{ .repo_path = repo, .inspect_path = "src/renamed.zig", .scope = .all }, &investigation, &tree, null);
     defer analysis.deinit();
     try std.testing.expectEqual(@as(usize, 1), analysis.results.len);
 
@@ -342,7 +347,9 @@ test "public fixture exercises bounded internal historical symbol integration" {
     const env: std.process.Environ.Map = .init(a);
     const investigation = try Investigation.select(a, io, "fixtures/symbols", null, &env);
     defer investigation.deinit(io);
-    var analysis = try git.analyze(allocator, io, .{ .repo_path = "fixtures/symbols", .limit = 3, .include_prefixes = &include_prefixes }, &investigation, null);
+    var tree = try @import("pinned_tree.zig").Tree.init(allocator, io, &investigation);
+    defer tree.deinit();
+    var analysis = try git.analyze(allocator, io, .{ .repo_path = "fixtures/symbols", .limit = 3, .include_prefixes = &include_prefixes }, &investigation, &tree, null);
     defer analysis.deinit();
 
     try attach(allocator, io, &investigation, &analysis, .{

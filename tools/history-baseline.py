@@ -33,8 +33,8 @@ def check_input(repo, pin, env):
         raise ValueError("input must not be a partial clone")
     if git(repo, env, "status", "--porcelain=v1", "--untracked-files=all"):
         raise ValueError("input worktree or index is not clean")
-    if (repo / ".config/git-hotspots.json").exists():
-        raise ValueError("input has project settings")
+    if git(repo, env, "ls-tree", pin, "--", ".config/git-hotspots.json"):
+        raise ValueError("input has pinned project settings")
 
 
 def summary(values):

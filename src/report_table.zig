@@ -11,7 +11,7 @@ pub fn renderTable(allocator: std.mem.Allocator, writer: anytype, analysis: mode
     try writer.writeAll("integration branch: ");
     try fmt.jsonString(writer, analysis.history.integration_branch);
     try writer.print("; pin {s}\n", .{analysis.history.head});
-    try writer.print("commits={d} shallow={} partial={} dirty={} auto_fetch=false\n", .{ analysis.history.commit_count, analysis.history.is_shallow, analysis.history.is_partial, analysis.history.dirty_worktree });
+    try writer.print("commits={d} shallow={} partial={} worktree_status=not_checked auto_fetch=false\n", .{ analysis.history.commit_count, analysis.history.is_shallow, analysis.history.is_partial });
     if (analysis.scope.filters_active) {
         try writer.print("scope: selected={s} include_prefixes=", .{model.scopePresetName(analysis.scope.selected_scope)});
         try fmt.renderInlineStringArray(writer, analysis.scope.include_prefixes);
@@ -36,13 +36,13 @@ pub fn renderTable(allocator: std.mem.Allocator, writer: anytype, analysis: mode
     if (analysis.symbol_report) |symbols| {
         const summary = report_symbols.displaySummary(symbols, analysis.symbol_display);
         try writer.print("symbols: provider={s} state=current-only freshness={s} failure={s} confidence={s} total={d} shown={d} omitted={d} limit={d} limit_source={s} sort_basis=\"{s}\"\n", .{ symbols.provider.name, @tagName(symbols.provider.freshness), @tagName(symbols.provider.failure), @tagName(symbols.provider.confidence), summary.total, summary.shown, summary.omitted, summary.limit, summary.limitSource(), report_symbols.sortBasis(symbols) });
-        try writer.print("symbols caveat: current working-tree enrichment only; file-level Git evidence, score, file order, lineage, and confidence are unchanged\n", .{});
+        try writer.print("symbols caveat: current integration-tree enrichment only; file-level Git evidence, score, file order, lineage, and confidence are unchanged\n", .{});
     }
     if (analysis.project_symbol_report) |project_symbols| {
         const total = project_symbols.totalSymbols();
         const shown = @min(total, analysis.symbol_display.limit);
         try writer.print("project symbols: state=current-only files={d} total={d} shown={d} omitted={d} limit={d} unsupported={d} unavailable={d} failed={d} skipped={d} sort_basis=\"parent file rank, then current-line Git evidence/provider order\"\n", .{ project_symbols.files.len, total, shown, total - shown, analysis.symbol_display.limit, project_symbols.unsupported_count, project_symbols.unavailable_count, project_symbols.failed_count, project_symbols.skipped_count });
-        try writer.print("symbols caveat: current working-tree enrichment for retained ranked files only; file-level Git evidence, score, file order, lineage, and confidence are unchanged\n", .{});
+        try writer.print("symbols caveat: current integration-tree enrichment for retained ranked files only; file-level Git evidence, score, file order, lineage, and confidence are unchanged\n", .{});
     }
     try writer.print("\n{s:<5} {s:<7} {s:<7} {s:<7} {s:<10} {s:<7} {s}\n", .{ "rank", "score", "changes", "churn", "confidence", "lineage", "path" });
     for (analysis.results, 0..) |row, i| {

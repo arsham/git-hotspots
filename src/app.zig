@@ -3,6 +3,7 @@ const cli = @import("cli.zig");
 const model = @import("model.zig");
 const git = @import("git.zig");
 const Investigation = @import("git_investigation.zig").Investigation;
+const Tree = @import("pinned_tree.zig").Tree;
 const git_line_history = @import("git_line_history.zig");
 const modules = @import("modules.zig");
 const historical_symbol_pipeline = @import("historical_symbol_pipeline.zig");
@@ -81,7 +82,11 @@ pub fn run(allocator: std.mem.Allocator, io: std.Io, env: std.process.Environ.Ma
         const choose = "set git config --local git-hotspots.integrationBranch BRANCH in the repository";
         const since_error = "error: --since must resolve to an ancestor of the integration pin; use the selected branch, HEAD, a local tag or a commit ID, and end two-dot ranges at the pin\n";
         switch (err) {
-            error.GitContextUnavailable => try stderr.writeAll("error: cannot create private Git metadata; set TMPDIR to a writable safe directory outside the input repository\n"),
+            error.GitContextUnavailable => try stderr.writeAll("error: cannot create private Git metadata; set TMPDIR to a trusted writable directory outside registered worktrees and Git metadata\n"),
+            error.UnverifiedWorktrees => try stderr.writeAll("error: cannot verify registered worktree locations; no report was emitted\n"),
+            error.WorktreeInsideGitMetadata => try stderr.writeAll("error: a registered worktree is inside Git metadata; move it to a directory outside Git metadata before investigating\n"),
+            error.CheckoutGitPolicy => try stderr.writeAll("error: effective Git configuration or attributes come from a registered checkout; use shared Git metadata or trusted operator files outside the worktrees\n"),
+            error.UnverifiedGitPolicy => try stderr.writeAll("error: cannot verify effective Git configuration or attributes; use direct paths or one directory link entirely outside registered worktrees and Git metadata\n"),
             error.IntegrationConfigUnreadable => try stderr.writeAll("error: cannot read git-hotspots.integrationBranch from the shared repository config; check its syntax and permissions\n"),
             error.IntegrationConfigMultiple => try stderr.writeAll("error: shared git-hotspots.integrationBranch has multiple values; use git config --local --replace-all git-hotspots.integrationBranch BRANCH\n"),
             error.IntegrationBranchMissing => try stderr.writeAll("error: no local main or master branch exists; create a local integration branch with commits and " ++ choose ++ "\n"),
@@ -102,20 +107,31 @@ pub fn run(allocator: std.mem.Allocator, io: std.Io, env: std.process.Environ.Ma
         return 1;
     };
     defer investigation.deinit(io);
-    const mapping = settings.resolve(arena.allocator(), allocator, io, env, investigation.repo.root, &cfg, stderr) catch |err| {
+    var tree = Tree.init(allocator, io, &investigation) catch |err| {
+        switch (err) {
+            error.OutOfMemory, error.Canceled => return err,
+            error.MissingPinnedAttributes => try stderr.writeAll("error: a pinned .gitattributes blob is unavailable; no report was emitted and missing objects were not fetched\n"),
+            else => try stderr.writeAll("error: cannot read the pinned integration tree; no report was emitted and missing objects were not fetched\n"),
+        }
+        try stderr.flush();
+        return 1;
+    };
+    defer tree.deinit();
+    const mapping = settings.resolve(arena.allocator(), allocator, io, env, &tree, &cfg, stderr) catch |err| {
         if (err != error.InvalidSettings) return err;
         try stderr.flush();
         return 1;
     };
 
     if (cfg.modules != null) {
-        modules.run(allocator, io, cfg, &investigation, mapping, stdout, progress) catch |err| {
+        modules.run(allocator, io, cfg, &investigation, &tree, mapping, stdout, progress) catch |err| {
             switch (err) {
-                error.ModuleSettingsMissing => try stderr.writeAll("error: add modules to .config/git-hotspots.json at the repository root; see --help for its shape (legacy .git-hotspots.json is also supported)\n"),
+                error.ModuleSettingsMissing => try stderr.writeAll("error: commit modules to .config/git-hotspots.json on the integration branch; see --help for its shape (legacy .git-hotspots.json is also supported)\n"),
                 error.InvalidModuleSettings => try stderr.writeAll("error: invalid .git-hotspots.json; use unique module names and non-empty lists of repo-relative directories\n"),
                 error.OverlappingModuleSettings => try stderr.writeAll("error: overlapping directories in .git-hotspots.json; remove duplicate or nested assignments\n"),
                 error.ModuleSettingsTooLarge => try stderr.writeAll("error: .git-hotspots.json exceeds the 1 MiB settings limit\n"),
-                error.ModuleSettingsUnreadable => try stderr.writeAll("error: cannot read .git-hotspots.json at the repository root; check file permissions\n"),
+                error.ModuleSettingsUnreadable => try stderr.writeAll("error: cannot read the pinned .git-hotspots.json Git blob; missing objects were not fetched\n"),
+                error.ModuleSettingsNotRegular => try stderr.writeAll("error: .git-hotspots.json is not a regular file at the integration pin\n"),
                 error.UnknownModule => try stderr.writeAll("error: module name not in the active mapping; use --modules to list active names\n"),
                 error.RepositoryChanged => try stderr.writeAll("error: repository changed during investigation; no report was emitted\n"),
                 error.GitFailed => try stderr.writeAll("error: Git could not provide local module history; no report was emitted and missing objects were not fetched\n"),
@@ -127,10 +143,9 @@ pub fn run(allocator: std.mem.Allocator, io: std.Io, env: std.process.Environ.Ma
         return 0;
     }
 
-    var analysis = git.analyze(allocator, io, cfg, &investigation, progress) catch |err| {
+    var analysis = git.analyze(allocator, io, cfg, &investigation, &tree, progress) catch |err| {
         switch (err) {
             error.EmptyRepository => try stderr.writeAll("error: selected history contains no commits to analyse\n"),
-            error.UnsafeStatusConfig => try stderr.writeAll("error: cannot safely disable a configured Git status filter\n"),
             error.GitFailed => try stderr.writeAll("error: Git could not provide pinned local history; no report was emitted and missing objects were not fetched\n"),
             error.RepositoryChanged => try stderr.writeAll("error: repository changed during investigation; no report was emitted\n"),
             error.InspectTargetNotFound => try stderr.print("error: --inspect target has no matching Git-history evidence in the selected scope\n", .{}),
@@ -143,9 +158,9 @@ pub fn run(allocator: std.mem.Allocator, io: std.Io, env: std.process.Environ.Ma
 
     if (cfg.symbols) {
         if (analysis.inspect != null) {
-            try provider_selection.attachInspectSymbols(allocator, io, &analysis);
+            try provider_selection.attachInspectSymbols(allocator, &tree, &analysis);
         } else {
-            try provider_selection.attachProjectSymbols(allocator, io, &analysis);
+            try provider_selection.attachProjectSymbols(allocator, &tree, &analysis);
         }
         if (cfg.symbol_line_history) try git_line_history.attachCurrentLineHistory(allocator, io, &investigation, &analysis);
         analysis.symbol_display = .{ .limit = cfg.symbol_limit orelse model.default_symbol_display_limit, .explicit_limit = cfg.symbol_limit != null };
@@ -156,12 +171,12 @@ pub fn run(allocator: std.mem.Allocator, io: std.Io, env: std.process.Environ.Ma
     }
     if (cfg.symbol_relationships) {
         try writeProgress(progress, "reading symbol relationship evidence");
-        try relation_aggregation.attach(allocator, io, &analysis, .{});
+        try relation_aggregation.attach(allocator, &tree, &analysis, .{});
     }
 
     if (cfg.definition_at) |position| {
         try writeProgress(progress, "reading current Python definition evidence");
-        try definition_at.attach(allocator, io, &analysis, position, cfg.local_lsp);
+        try definition_at.attach(allocator, io, &tree, &analysis, position, cfg.local_lsp);
     }
 
     try writeProgress(progress, "rendering report");

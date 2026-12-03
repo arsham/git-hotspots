@@ -77,7 +77,10 @@ pub const DefinitionLsp = struct {
 pub const DefinitionAt = struct {
     path: []const u8,
     position: Position,
-    basis: []const u8 = "current working-tree snapshot (not historical evidence)",
+    basis: []const u8 = "current integration-tree snapshot (not historical evidence)",
+    commit_id: []const u8,
+    // Borrowed from the request's tree; null if no regular blob was selected.
+    blob_id: ?[]const u8 = null,
     coordinates: []const u8 = "one-based lines and UTF-8 byte columns; range ends are exclusive",
     snapshot_sha256: ?[64]u8 = null,
     syntax: DefinitionSyntax = .{ .status = .unsupported },
@@ -109,7 +112,6 @@ pub const History = struct {
     is_shallow: bool,
     is_partial: bool,
     auto_fetch: bool = false,
-    dirty_worktree: bool,
     commit_count: usize,
 };
 
@@ -268,7 +270,6 @@ pub const SymbolDisplay = struct {
 
 pub const Analysis = struct {
     allocator: std.mem.Allocator,
-    repo_root: []const u8,
     history: History,
     scope: Scope,
     inspect: ?Inspect = null,
@@ -346,6 +347,5 @@ pub const Analysis = struct {
         self.allocator.free(self.history.head);
         self.allocator.free(self.history.integration_branch);
         if (self.history.range) |r| self.allocator.free(r);
-        self.allocator.free(self.repo_root);
     }
 };

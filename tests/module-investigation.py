@@ -20,12 +20,12 @@ ENV = {
 }
 ENV.pop("GIT_HOTSPOTS_LIMIT", None)
 ENV.pop("GIT_HOTSPOTS_EXCLUDE_PREFIX", None)
-INITIAL = "e24489fcf85acee04f084d8e176152b00120a2db"
-SHARED = "ffaf5dc572eed3092533ac44859fbf02ca2630ec"
-MOVE = "6467f71ecc64fa13f87fd27f0d3690051cd26bc9"
-LATER = "3e9a1abdfa96b2222067792886ea698a6d5f9da8"
-LITERAL = "3ccfc65878f4b7cb2fb7abeee2565758fb1a35e7"
-SWING = "ab77efede092bfd831420cd431a8c66627cc1285"
+INITIAL = "b77d466292728acf75bb36f895cf3bd2bf4c17f9"
+SHARED = "acfd3782bdc850e4e7d3faf85c98e6f0cfb14713"
+MOVE = "7f693b5e4392d653e214d6ed0eb50cc736d58725"
+LATER = "0f87f9dc57e13a4470da0eee5bc646f9c5dc3a57"
+LITERAL = "a8d667e1006001930ab8b7033ac8f33713ccaeb9"
+SWING = "fe5e9425995cad3566ed7fff9d93a29dae9bee33"
 
 
 def command(*args, cwd=None):
@@ -92,15 +92,19 @@ def drill(repo, *scope):
     # A client uses the documented schema, links, and structured history flags.
     listing = report("--modules", "--limit", "1", *scope, repo=repo)
     assert listing["schema_version"] == "1" and listing["mode"] == "modules"
+    assert "dirty_worktree" not in listing["history"]
     if not listing["rows"]:
         return listing, None, None, None
     module = listing["rows"][0]["name"]
     detail = report("--module", module, "--limit", "1", *scope, repo=repo)
-    assert detail["mode"] == "module" and detail["module"] == module
+    assert detail["schema_version"] == "1" and detail["mode"] == "module" and detail["module"] == module
     assert detail["history"] == listing["history"] and detail["scope"] == listing["scope"]
     historical = detail["rows"][0]["name"]
     link = detail["rows"][0]["inspect_path"]
     inspected = report("--inspect", link, *scope, repo=repo) if link is not None else None
+    if inspected is not None:
+        assert inspected["schema_version"] == "2"
+        assert inspected["analysis"]["history"]["dirty_worktree"] is None
     return listing, detail, historical, inspected
 
 
@@ -145,7 +149,6 @@ root_only = SCRATCH / "module-root-only"
 command("git", "clone", "--quiet", "--no-hardlinks", REPO, root_only)
 git("switch", "--quiet", "-c", "fixture-root", INITIAL, repo=root_only)
 git("config", "--local", "git-hotspots.integrationBranch", "fixture-root", repo=root_only)
-(root_only / ".git-hotspots.json").write_bytes((REPO / ".git-hotspots.json").read_bytes())
 assert git("rev-list", "HEAD", repo=root_only).decode().splitlines() == [INITIAL]
 root_bulk = report("--modules", repo=root_only)
 root_detail = report("--module", "Zeta", repo=root_only)
@@ -185,7 +188,7 @@ for row in listing["rows"]:
     for key in ("additions", "deletions"):
         assert sum(f["counts"][key] for f in detail["rows"]) == row["counts"][key]
     assert_counts(detail["unmapped"], modules["unmapped"])
-assert sum(r["counts"]["additions"] for r in listing["rows"]) + listing["unmapped"]["additions"] == 46
+assert sum(r["counts"]["additions"] for r in listing["rows"]) + listing["unmapped"]["additions"] == 47
 assert sum(r["counts"]["deletions"] for r in listing["rows"]) + listing["unmapped"]["deletions"] == 2
 
 assert report("--modules", "--limit", "1", "--exclude-prefix", "lib/swing.txt")["rows"][0]["name"] == "Alpha"
@@ -203,7 +206,9 @@ assert report("--inspect", historical)["results"][0] == file
 check_human(limited, ["--modules", "--limit", "1"])
 assert "whole observed history" in check_human(detail, ["--module", "Zeta", "--limit", "1"])
 assert "b/story.txt" in invoke("--inspect", "b/story.txt").decode()
-assert report("--module", "Zeta")["rows"][2]["inspect_path"] is None  # Ambiguous legacy text path.
+literal = next(row for row in report("--module", "Zeta")["rows"] if row["name"] == "a/literal => arrow.txt")
+assert literal["inspect_path"] == literal["name"]
+assert report("--inspect", literal["inspect_path"])["results"][0]["path"] == literal["name"]
 scoped_args = ("--since", INITIAL, "--scope", "all", "--include-prefix", "a/")
 scoped = report("--module", "Zeta", *scoped_args)
 assert scoped["history"]["range"] == INITIAL + ".." + SWING and scoped["history"]["commit_count"] == 5
@@ -213,53 +218,70 @@ check_human(scoped, ["--module", "Zeta", *scoped_args])
 
 settings = REPO / ".git-hotspots.json"
 original = settings.read_bytes()
-(REPO / ".git" / "info").mkdir(exist_ok=True)
-with (REPO / ".git" / "info" / "exclude").open("a") as exclude:
-    exclude.write("\n/.git-hotspots.json\n")
 with_mapping = invoke("--format", "json")
-assert not json.loads(with_mapping)["analysis"]["history"]["dirty_worktree"]
+file_report = json.loads(with_mapping)
+assert file_report["schema_version"] == "2" and file_report["analysis"]["history"]["dirty_worktree"] is None
 settings.unlink()
 assert invoke("--format", "json") == with_mapping
-def check_optional_baseline(exe, expected):
-    previous = json.loads(invoke("--format", "json", exe=exe))
-    current = json.loads(expected)
-    # The old binary has the same evidence contract here, except it did not
-    # report integration_branch. All other file fields still have to match.
+assert report("--modules") == listing
+settings.write_bytes(original)
+if baseline := os.environ.get("MODULE_BASELINE_EXE"):
+    # Compare the shared evidence contract on the root-only fixture, before
+    # the literal-arrow case that the legacy text parser misclassified.
+    git("config", "--unset", "log.showRoot", repo=root_only)
+    previous = json.loads(invoke("--format", "json", repo=root_only, exe=Path(baseline).resolve()))
+    current = report(repo=root_only)
+    # Validate each version before comparing their common file evidence.
+    if previous["schema_version"] == "1":
+        assert previous["analysis"]["history"].pop("dirty_worktree") is False
+        assert current["analysis"]["history"].pop("dirty_worktree") is None
+        del previous["schema_version"], current["schema_version"]
     if "integration_branch" not in previous["analysis"]["history"]:
         del current["analysis"]["history"]["integration_branch"]
     assert previous == current
 
+# Advance a separate integration ref for settings mutations, preserving the
+# original oracle history for the later shallow and lineage checks.
+variants = SCRATCH / "module-settings-variants"
+command("git", "clone", "--quiet", "--no-hardlinks", REPO, variants)
+settings = variants / settings.name
 
-if baseline := os.environ.get("MODULE_BASELINE_EXE"):
-    check_optional_baseline(Path(baseline).resolve(), with_mapping)
-invoke("--modules", "--format", "json", status=1, error="add modules to .config/git-hotspots.json")
-settings.write_bytes(original)
-if baseline:
-    check_optional_baseline(Path(baseline).resolve(), with_mapping)
+
+def commit_mapping():
+    git("add", "--", settings.name, repo=variants)
+    git("commit", "-qm", "change pinned mapping", repo=variants)
+
+
+settings.unlink()
+commit_mapping()
+invoke("--modules", "--format", "json", repo=variants, status=1, error="commit modules to .config/git-hotspots.json")
 settings.write_text('{"Renamed":["b","lib"],"Dormant":["no-history"]}')
-assert report("--modules")["rows"][0]["name"] == "Renamed"
-assert report("--modules")["rows"][0]["counts"]["commit_count"] == 5
-assert report("--module", "Dormant")["total_rows"] == 0
-assert report("--modules", "--since", "HEAD")["history"]["commit_count"] == 0
-assert "No observed activity" in invoke("--module", "Dormant").decode()
-invoke("--module", "Zeta", "--format", "json", status=1, error="module name not in")
+commit_mapping()
+assert report("--modules", repo=variants)["rows"][0]["name"] == "Renamed"
+assert report("--modules", repo=variants)["rows"][0]["counts"]["commit_count"] == 5
+assert report("--module", "Dormant", repo=variants)["total_rows"] == 0
+assert report("--modules", "--since", "HEAD", repo=variants)["history"]["commit_count"] == 0
+assert "No observed activity" in invoke("--module", "Dormant", repo=variants).decode()
+invoke("--module", "Zeta", "--format", "json", repo=variants, status=1, error="module name not in")
 for invalid in ('[]', '{"X":[]}', '{"X":["../a"]}', '{"X":["a"],"X":["b"]}'):
     settings.write_text(invalid)
-    invoke("--modules", "--format", "json", status=1, error="invalid .git-hotspots.json")
+    commit_mapping()
+    invoke("--modules", "--format", "json", repo=variants, status=1, error="invalid .git-hotspots.json")
 for overlap in ('{"X":["a"],"Y":["a/nested"]}', '{"X":["a","a/"]}'):
     settings.write_text(overlap)
-    invoke("--modules", "--format", "json", status=1, error="overlapping directories")
+    commit_mapping()
+    invoke("--modules", "--format", "json", repo=variants, status=1, error="overlapping directories")
+assert report(repo=variants)["results"]  # Bad legacy mapping only affects the module routes.
 assert invoke("--format", "json") == with_mapping
 settings.write_text("{}")
-assert report("--modules")["total_rows"] == 0
-settings.write_bytes(original)
+commit_mapping()
+assert report("--modules", repo=variants)["total_rows"] == 0
 invoke("--module", status=2, error="requires a saved module name")
 invoke("--modules", "--inspect", "a/story.txt", status=2, error="use either --modules")
 invoke("--modules", "--format", "markdown", status=2, error="use either --modules")
 
 shallow = SCRATCH / "module-shallow"
 command("git", "-c", "protocol.file.allow=always", "clone", "--quiet", "--depth=2", REPO.as_uri(), shallow)
-(shallow / settings.name).write_bytes(original)
 short, short_detail, short_path, short_inspect = drill(shallow)
 assert git("rev-parse", "--is-shallow-repository", repo=shallow) == b"true\n"
 assert short["history"]["is_shallow"] and not short["history"]["auto_fetch"]
@@ -267,7 +289,8 @@ shallow_commits = git("rev-list", "HEAD", repo=shallow).decode().splitlines()
 assert short["history"]["commit_count"] == len(shallow_commits) == 2
 short_modules, short_paths = oracle(shallow_commits, shallow)
 assert_counts(short["rows"][0]["counts"], short_modules["Zeta"])
-assert short_detail["history"]["is_shallow"] and short_path == "a/literal => arrow.txt" and short_inspect is None
+assert short_detail["history"]["is_shallow"] and short_path == "a/literal => arrow.txt"
+assert short_inspect["results"][0]["path"] == short_path
 assert_counts(short_detail["rows"][0]["counts"], short_paths[short_path])
 assert "earlier commits could not be observed" in check_human(short, ["--modules", "--limit", "1"], shallow)
 assert "earlier commits could not be observed" in check_human(short_detail, ["--module", "Zeta", "--limit", "1"], shallow)

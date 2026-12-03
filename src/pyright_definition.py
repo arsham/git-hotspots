@@ -244,29 +244,35 @@ def query(argv: list[str], text: str, line: int, column: int, deadline: float) -
 LIB_ROOTS = tuple(Path(p) for p in ("/lib", "/lib64", "/usr/lib", "/usr/lib64"))
 
 
-def runtime_file(path: Path, root: Path, allowed: tuple[Path, ...]) -> Path:
+def overlaps(path: Path, protected: tuple[Path, ...]) -> bool:
+    return any(path.is_relative_to(root) or root.is_relative_to(path) for root in protected)
+
+
+def runtime_file(path: Path, protected: tuple[Path, ...], allowed: tuple[Path, ...]) -> Path:
     resolved = path.resolve(strict=True)
     attrs = resolved.stat()
     if (not any(resolved.is_relative_to(parent) for parent in allowed)
-            or resolved.is_relative_to(root) or not stat.S_ISREG(attrs.st_mode)
+            or overlaps(path, protected) or overlaps(resolved, protected) or not stat.S_ISREG(attrs.st_mode)
             or attrs.st_uid != 0 or attrs.st_mode & 0o022):
         raise Unavailable
     return resolved
 
 
-def runtime_mounts(root: Path, deadline: float) -> list[str]:
+def runtime_mounts(protected: tuple[Path, ...], deadline: float) -> list[str]:
+    if any(overlaps(lib.resolve(), protected) for lib in LIB_ROOTS):
+        raise Unavailable
     interpreter = {"x86_64": "/lib64/ld-linux-x86-64.so.2", "aarch64": "/lib/ld-linux-aarch64.so.1"}.get(os.uname().machine)
     if interpreter is None:
         raise Unavailable
     node = Path("/usr/bin/node")
     loader = Path(interpreter)
     mounts = {
-        node: runtime_file(node, root, (Path("/usr/bin"),)),
-        loader: runtime_file(loader, root, LIB_ROOTS),
+        node: runtime_file(node, protected, (Path("/usr/bin"),)),
+        loader: runtime_file(loader, protected, LIB_ROOTS),
     }
     # Enumerate the trusted Node binary's ELF dependencies without running JS,
     # a shell, or mounting all of /usr/lib. The loader sees no source or env.
-    with running([str(loader), "--list", str(node)]) as child:
+    with running([str(mounts[loader]), "--list", str(mounts[node])]) as child:
         pipes = Pipes(child, deadline)
         listing = bytearray()
         while chunk := pipes.read():
@@ -280,13 +286,13 @@ def runtime_mounts(root: Path, deadline: float) -> list[str]:
         library = Path(name)
         if (".." in library.parts or not any(library.is_relative_to(parent) for parent in LIB_ROOTS)):
             raise Unavailable
-        mounts[library] = runtime_file(library, root, LIB_ROOTS)
+        mounts[library] = runtime_file(library, protected, LIB_ROOTS)
     if len(mounts) < 3:
         raise Unavailable
     return [arg for dest, source in mounts.items() for arg in ("--ro-bind", str(source), str(dest))]
 
 
-def package_mounts(root: Path, deadline: float) -> list[str]:
+def package_mounts(protected: tuple[Path, ...], deadline: float) -> list[str]:
     paths = [Path(p) for p in ("/usr/lib/node_modules/pyright", "/usr/local/lib/node_modules/pyright")]
     # Discover the fixed Mason layout for local accounts, not an env-selected
     # HOME/PATH or an NSS lookup that could make a host network request.
@@ -301,7 +307,7 @@ def package_mounts(root: Path, deadline: float) -> list[str]:
     for package in paths:
         if not package.is_dir():
             continue
-        if package.resolve(strict=True) != package or package.is_relative_to(root) or root.is_relative_to(package):
+        if package.resolve(strict=True) != package or overlaps(package, protected):
             continue
         entrypoint = package / "langserver.index.js"
         dist = package / "dist"
@@ -332,10 +338,10 @@ def package_mounts(root: Path, deadline: float) -> list[str]:
     raise Unavailable
 
 
-def sandbox(root: Path, deadline: float) -> list[str]:
-    bwrap = runtime_file(Path("/usr/bin/bwrap"), root, (Path("/usr/bin"),))
-    package = package_mounts(root, deadline)
-    runtime = runtime_mounts(root, deadline)
+def sandbox(protected: tuple[Path, ...], deadline: float) -> list[str]:
+    bwrap = runtime_file(Path("/usr/bin/bwrap"), protected, (Path("/usr/bin"),))
+    package = package_mounts(protected, deadline)
+    runtime = runtime_mounts(protected, deadline)
     return [str(bwrap), "--unshare-all", "--unshare-user", "--disable-userns", "--cap-drop", "ALL",
             "--die-with-parent", "--new-session", "--clearenv", "--setenv", "HOME", "/home",
             "--setenv", "TMPDIR", "/tmp", "--setenv", "PATH", "/no-path", "--dir", "/work",
@@ -347,7 +353,8 @@ def main() -> None:
     die_with_parent(int(sys.argv[4]))
     deadline = time.monotonic() + 4
     try:
-        argv = sandbox(Path(sys.argv[1]).resolve(strict=True), deadline)
+        protected = tuple(Path(path).resolve(strict=True) for path in (sys.argv[1], *sys.argv[5:]))
+        argv = sandbox(protected, deadline)
     except TimeoutError:
         result = {"status": "timed_out"}
     except (Unavailable, ProtocolError, OSError, UnicodeError, RuntimeError):

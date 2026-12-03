@@ -32,7 +32,7 @@ pub const Collected = struct {
 pub fn collect(allocator: Allocator, io: Io, investigation: *const Investigation, head_ts: i64) !?Collected {
     if (builtin.os.tag != .linux) return null;
     const head = investigation.head;
-    if (!supportedEnvironment(&investigation.live_env) or !isObjectId(head)) return null;
+    if (!supportedEnvironment(&investigation.committed_env) or !isObjectId(head)) return null;
     const workers = availableWorkers(io) catch return null;
     if (workers < 2) return null;
     const started = Io.Clock.Timestamp.now(io, .awake);
@@ -80,7 +80,7 @@ pub fn collect(allocator: Allocator, io: Io, investigation: *const Investigation
     const recheck = context.probe();
     const final_config = try recheck.one(&.{ "config", "--null", "--name-only", "--list" }, 64 * 1024);
     defer allocator.free(final_config);
-    if (!std.mem.eql(u8, discovery.config, final_config) or !try recheck.supportedGraph() or !try recheck.supportedAttributes()) return error.InputChanged;
+    if (!std.mem.eql(u8, discovery.config, final_config) or !try recheck.supportedGraph()) return error.InputChanged;
     const final_time = try recheck.one(&.{ "show", "-s", "--format=%ct", head, "--" }, 128);
     defer allocator.free(final_time);
     if (try std.fmt.parseInt(i64, std.mem.trimEnd(u8, final_time, "\n"), 10) != head_ts) return error.InputChanged;
@@ -128,17 +128,35 @@ fn isObjectId(value: []const u8) bool {
 }
 
 fn orderedHeaders(output: []const u8, walk: []const u8) bool {
-    if (output.len == 0 or output[output.len - 1] != '\n') return false;
+    var rest = output;
     var remaining = walk;
-    var lines = std.mem.splitScalar(u8, output, '\n');
-    while (lines.next()) |line| {
-        const tab = std.mem.indexOfScalar(u8, line, '\t') orelse continue;
-        if (!isObjectId(line[0..tab]) or std.mem.indexOfScalar(u8, line[tab + 1 ..], '\t') != null) continue;
-        if (remaining.len == 0 or !std.mem.eql(u8, line[0..tab], remaining[0..40])) return false;
-        _ = std.fmt.parseInt(i64, line[tab + 1 ..], 10) catch return false;
-        remaining = remaining[41..];
+    var framing: git_log.Framing = .{};
+    while (std.mem.indexOfScalar(u8, rest, 0)) |nul| {
+        const field = framing.next(rest[0..nul]) catch return false;
+        if (field == .header) {
+            if (remaining.len < 41 or !std.mem.eql(u8, field.header.oid, remaining[0..40])) return false;
+            remaining = remaining[41..];
+        }
+        rest = rest[nul + 1 ..];
     }
-    return remaining.len == 0;
+    return rest.len == 0 and framing.complete() and remaining.len == 0;
+}
+
+test "ordered batch headers must match the walk, never raw path fields" {
+    const a = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+    const b = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+    const first = "\x00" ++ a ++ "\t100\x00";
+    const second = "\x00" ++ b ++ "\t90\x00";
+    const walk = a ++ "\n" ++ b ++ "\n";
+    const paths = "\n1\t0\tliteral\n" ++ b ++ "\t90\x00" ++
+        "0\t0\t\x00" ++ b ++ "\t90\x00" ++ b ++ "\t90\x00";
+    try std.testing.expect(orderedHeaders(first ++ paths ++ second, walk));
+    try std.testing.expect(orderedHeaders(first ++ second ++ "\n1\t0\tfile\x00", walk));
+    try std.testing.expect(!orderedHeaders(first ++ paths, walk));
+    try std.testing.expect(!orderedHeaders(second ++ first, walk));
+    try std.testing.expect(!orderedHeaders(first ++ second ++ second, walk));
+    try std.testing.expect(!orderedHeaders(first ++ second ++ "\n0\t0\t\x00old\x00", walk));
+    try std.testing.expect(!orderedHeaders(first ++ second ++ "\n1\t0\tfile", walk));
 }
 
 fn supportedEnvironment(env: *const std.process.Environ.Map) bool {
@@ -149,7 +167,7 @@ fn supportedEnvironment(env: *const std.process.Environ.Map) bool {
         const allowed = [_][]const u8{
             "GIT_ALLOW_PROTOCOL",  "GIT_OPTIONAL_LOCKS", "GIT_NO_LAZY_FETCH", "GIT_NO_REPLACE_OBJECTS",
             "GIT_CONFIG_NOSYSTEM", "GIT_CONFIG_SYSTEM",  "GIT_CONFIG_GLOBAL", "GIT_CONFIG_COUNT",
-            "GIT_GRAFT_FILE",      "GIT_ATTR_NOSYSTEM",
+            "GIT_GRAFT_FILE",      "GIT_ATTR_NOSYSTEM",  "GIT_DIR",
         };
         for (allowed) |name| {
             if (std.mem.eql(u8, key, name)) break;
@@ -202,7 +220,8 @@ const Capture = struct {
         defer if (!keep) self.allocator.free(config);
         if (!supportedConfig(config) or !try self.supportedGraph()) return null;
 
-        // Use the selected commit walk as the size probe before enumerating its tree.
+        // The serial and batch commands use the same explicit attribute source
+        // and detached metadata context. The checkout cannot affect eligibility.
         const walk = try self.one(&.{ "log", "--format=%H", "--no-patch", head, "--" }, max_commits * 41);
         defer if (!keep) self.allocator.free(walk);
         if (walk.len < min_commits * 41) return null;
@@ -210,15 +229,12 @@ const Capture = struct {
         for (0..walk.len / 41) |i| {
             if (!isObjectId(walk[i * 41 ..][0..40]) or walk[i * 41 + 40] != '\n') return error.InvalidWalk;
         }
-        if (!try self.supportedAttributes()) return null;
         keep = true;
         return .{ .config = config, .walk = walk };
     }
 
     fn supportedGraph(self: Capture) !bool {
-        var root_dir = try Io.Dir.openDirAbsolute(self.io, self.investigation.repo.root, .{});
-        defer root_dir.close(self.io);
-        var git_dir = root_dir.openDir(self.io, ".git", .{ .follow_symlinks = false }) catch return false;
+        var git_dir = try Io.Dir.openDirAbsolute(self.io, self.investigation.repo.common_dir, .{ .follow_symlinks = false });
         defer git_dir.close(self.io);
         for ([_][]const u8{ "shallow", "commondir", "info/grafts", "info/attributes", "objects/info/alternates", "objects/info/http-alternates" }) |path| {
             git_dir.access(self.io, path, .{}) catch |err| switch (err) {
@@ -239,17 +255,6 @@ const Capture = struct {
         const refs = try self.one(&.{ "for-each-ref", "--format=%(refname)", "refs/replace" }, 4096);
         defer self.allocator.free(refs);
         return refs.len == 0;
-    }
-
-    fn supportedAttributes(self: Capture) !bool {
-        // Keep the batch lane conservative about diffs with custom attributes.
-        const paths = try self.one(&.{ "ls-tree", "-r", "-z", "--name-only", self.investigation.head }, 1024 * 1024);
-        defer self.allocator.free(paths);
-        var entries = std.mem.tokenizeScalar(u8, paths, 0);
-        while (entries.next()) |path| {
-            if (std.mem.eql(u8, std.fs.path.basename(path), ".gitattributes")) return false;
-        }
-        return true;
     }
 
     fn one(self: Capture, args: []const []const u8, limit: usize) ![]u8 {
@@ -276,8 +281,8 @@ const Capture = struct {
         }
         var err_count: [max_workers]usize = @splat(0);
         for (commands, 0..) |args, i| {
-            const prefix = git_runner.read_args ++ Investigation.committed_args ++ [_][]const u8{
-                "--no-lazy-fetch", self.investigation.attr_source, "-c", Investigation.attrs_config, "-C", self.investigation.repo.common_dir,
+            const prefix = git_runner.read_args ++ Investigation.no_lazy_args ++ [_][]const u8{
+                self.investigation.attr_source, "-c", Investigation.attrs_config, "-C", self.investigation.repo.common_dir,
             };
             var argv: [prefix.len + batch_args.len + batch_commits + 1][]const u8 = undefined;
             @memcpy(argv[0..prefix.len], &prefix);

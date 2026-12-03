@@ -1,5 +1,6 @@
 const std = @import("std");
 const Investigation = @import("git_investigation.zig").Investigation;
+const git_path = @import("git_path.zig");
 
 pub const Bounds = struct {
     max_candidate_files: usize = 32,
@@ -23,6 +24,7 @@ pub const BlobState = enum {
     available,
     absent,
     missing,
+    non_regular,
     binary,
     too_large,
 };
@@ -96,6 +98,8 @@ const CommitBatch = struct {
 const RawChange = struct {
     old_blob: ?[]u8,
     new_blob: ?[]u8,
+    old_regular: bool,
+    new_regular: bool,
     old_path: ?[]u8,
     new_path: ?[]u8,
     status: ChangeStatus,
@@ -177,10 +181,11 @@ pub fn readHistory(
             errdefer if (new_source) |source| allocator.free(source);
 
             if (change.old_blob) |blob| {
-                const loaded = try loadBlob(allocator, io, investigation, blob, bounds.max_blob_bytes);
+                const loaded = if (change.old_regular) try loadBlob(allocator, io, investigation, blob, bounds.max_blob_bytes) else LoadedBlob{ .state = .non_regular, .source = null };
                 old_state = loaded.state;
                 old_source = loaded.source;
                 switch (loaded.state) {
+                    .non_regular => try caveat_list.append(allocator, "old path is not a regular blob at its revision; symbol parsing skipped"),
                     .binary => try caveat_list.append(allocator, "old blob is binary; symbol parsing skipped"),
                     .too_large => try caveat_list.append(allocator, "old blob byte bound exceeded; symbol parsing skipped"),
                     .missing => try caveat_list.append(allocator, "old blob missing from local object database; no fetch attempted"),
@@ -188,10 +193,11 @@ pub fn readHistory(
                 }
             }
             if (change.new_blob) |blob| {
-                const loaded = try loadBlob(allocator, io, investigation, blob, bounds.max_blob_bytes);
+                const loaded = if (change.new_regular) try loadBlob(allocator, io, investigation, blob, bounds.max_blob_bytes) else LoadedBlob{ .state = .non_regular, .source = null };
                 new_state = loaded.state;
                 new_source = loaded.source;
                 switch (loaded.state) {
+                    .non_regular => try caveat_list.append(allocator, "new path is not a regular blob at its revision; symbol parsing skipped"),
                     .binary => try caveat_list.append(allocator, "new blob is binary; symbol parsing skipped"),
                     .too_large => try caveat_list.append(allocator, "new blob byte bound exceeded; symbol parsing skipped"),
                     .missing => try caveat_list.append(allocator, "new blob missing from local object database; no fetch attempted"),
@@ -230,7 +236,9 @@ pub fn readHistory(
 fn readCommits(allocator: std.mem.Allocator, io: std.Io, investigation: *const Investigation, candidate_paths: []const []const u8, max_commits: usize) !CommitBatch {
     var args: std.ArrayList([]const u8) = .empty;
     defer args.deinit(allocator);
-    try args.appendSlice(allocator, &.{ "--literal-pathspecs", "log", "--first-parent", "--no-show-signature", "--format=%H%x09%P%x09%ct", investigation.revision(), "--" });
+    var limit_buf: [32]u8 = undefined;
+    const limit = try std.fmt.bufPrint(&limit_buf, "--max-count={d}", .{max_commits +| 1});
+    try args.appendSlice(allocator, &.{ "--literal-pathspecs", "log", "--first-parent", "--no-show-signature", "--format=%H%x09%P%x09%ct", limit, investigation.revision(), "--" });
     try args.appendSlice(allocator, candidate_paths);
 
     const stdout = try investigation.committed().ok(allocator, io, args.items);
@@ -303,8 +311,8 @@ fn parseRawChange(allocator: std.mem.Allocator, line: []const u8) !?RawChange {
     const meta = line[1..tab];
     const paths = line[tab + 1 ..];
     var meta_parts = std.mem.splitScalar(u8, meta, ' ');
-    _ = meta_parts.next() orelse return null;
-    _ = meta_parts.next() orelse return null;
+    const old_mode = meta_parts.next() orelse return null;
+    const new_mode = meta_parts.next() orelse return null;
     const old_blob_raw = meta_parts.next() orelse return null;
     const new_blob_raw = meta_parts.next() orelse return null;
     const status_raw = meta_parts.next() orelse return null;
@@ -321,21 +329,27 @@ fn parseRawChange(allocator: std.mem.Allocator, line: []const u8) !?RawChange {
         var path_parts = std.mem.splitScalar(u8, paths, '\t');
         const lhs = path_parts.next() orelse return null;
         const rhs = path_parts.next() orelse return null;
-        old_path = try allocator.dupe(u8, lhs);
-        new_path = try allocator.dupe(u8, rhs);
+        old_path = try git_path.unquoteGitPath(allocator, lhs);
+        new_path = try git_path.unquoteGitPath(allocator, rhs);
     } else if (status == .deleted) {
-        old_path = try allocator.dupe(u8, paths);
+        old_path = try git_path.unquoteGitPath(allocator, paths);
     } else {
-        new_path = try allocator.dupe(u8, paths);
+        new_path = try git_path.unquoteGitPath(allocator, paths);
     }
 
     return .{
         .old_blob = if (isZeroObject(old_blob_raw)) null else try allocator.dupe(u8, old_blob_raw),
         .new_blob = if (isZeroObject(new_blob_raw)) null else try allocator.dupe(u8, new_blob_raw),
+        .old_regular = regularMode(old_mode),
+        .new_regular = regularMode(new_mode),
         .old_path = old_path,
         .new_path = new_path,
         .status = status,
     };
+}
+
+fn regularMode(mode: []const u8) bool {
+    return std.mem.eql(u8, mode, "100644") or std.mem.eql(u8, mode, "100755");
 }
 
 fn readPatchHunks(
@@ -351,9 +365,9 @@ fn readPatchHunks(
     var args: std.ArrayList([]const u8) = .empty;
     defer args.deinit(allocator);
     if (parent_id) |parent| {
-        try args.appendSlice(allocator, &.{ investigation.attr_source, "-c", Investigation.attrs_config, "--literal-pathspecs", "diff", "--no-ext-diff", "--no-textconv", "--no-color", "--unified=0", "--find-renames", parent, commit_id, "--", pathspec });
+        try args.appendSlice(allocator, &.{ investigation.attr_source, "-c", Investigation.attrs_config, "--literal-pathspecs", "diff", "--no-ext-diff", "--no-textconv", "--no-color", "--submodule=short", "--unified=0", "--find-renames", parent, commit_id, "--", pathspec });
     } else {
-        try args.appendSlice(allocator, &.{ investigation.attr_source, "-c", Investigation.attrs_config, "--literal-pathspecs", "show", "--format=", "--no-show-signature", "--no-ext-diff", "--no-textconv", "--no-color", "--unified=0", "--find-renames", commit_id, "--", pathspec });
+        try args.appendSlice(allocator, &.{ investigation.attr_source, "-c", Investigation.attrs_config, "--literal-pathspecs", "show", "--format=", "--no-show-signature", "--no-ext-diff", "--no-textconv", "--no-color", "--submodule=short", "--unified=0", "--find-renames", commit_id, "--", pathspec });
     }
     const stdout = try investigation.committed().ok(allocator, io, args.items);
     defer allocator.free(stdout);
@@ -381,12 +395,18 @@ const LoadedBlob = struct {
 };
 
 fn loadBlob(allocator: std.mem.Allocator, io: std.Io, investigation: *const Investigation, blob_id: []const u8, max_blob_bytes: u64) !LoadedBlob {
-    const size_stdout = investigation.committed().ok(allocator, io, &.{ "cat-file", "-s", blob_id }) catch return .{ .state = .missing, .source = null };
+    const size_stdout = investigation.committed().ok(allocator, io, &.{ "cat-file", "-s", blob_id }) catch |err| switch (err) {
+        error.OutOfMemory, error.Canceled => return err,
+        else => return .{ .state = .missing, .source = null },
+    };
     defer allocator.free(size_stdout);
     const size = std.fmt.parseInt(u64, std.mem.trim(u8, size_stdout, "\r\n "), 10) catch return .{ .state = .missing, .source = null };
     if (size > max_blob_bytes) return .{ .state = .too_large, .source = null };
 
-    const source = investigation.committed().ok(allocator, io, &.{ "cat-file", "-p", blob_id }) catch return .{ .state = .missing, .source = null };
+    const source = investigation.committed().ok(allocator, io, &.{ "cat-file", "blob", blob_id }) catch |err| switch (err) {
+        error.OutOfMemory, error.Canceled => return err,
+        else => return .{ .state = .missing, .source = null },
+    };
     errdefer allocator.free(source);
     if (std.mem.indexOfScalar(u8, source, 0) != null) {
         allocator.free(source);

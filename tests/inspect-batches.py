@@ -30,8 +30,10 @@ elif '--no-patch' in args and 'log' in args:
     name = 'walk'
 elif '--numstat' in args:
     name = 'serial'
-elif 'ls-tree' in args and mode == 'slow-probe':
-    name = 'attributes'
+elif 'for-each-ref' in args and 'refs/replace' in args and mode == 'slow-probe':
+    name = 'graph-probe'
+elif any(command in args for command in ('status', 'ls-files', 'check-attr', 'hash-object', 'diff-index')):
+    name = 'live-probe'
 else:
     name = 'other'
 with open(os.environ['FIXTURE_TRACE'], 'a', encoding='ascii') as trace:
@@ -49,7 +51,7 @@ def configure_promisor():
     change_fixture('config', 'remote.origin.promisor', 'true')
 
 if mode == 'slow-probe':
-    if name == 'attributes':
+    if name == 'graph-probe':
         Path(os.environ['FIXTURE_PID']).write_text(f'{os.getpid()} {time.monotonic()}')
         time.sleep(30)
     if name == 'serial':
@@ -80,9 +82,19 @@ if name == 'batch':
     if last and mode == 'cap':
         sys.stdout.buffer.write(b'x' * (512 * 1024 + 1))
         sys.exit(0)
-    if mode == 'total':
+    if mode == 'total' or (last and mode == 'malformed'):
         result = subprocess.run([real, *args], check=True, capture_output=True)
-        sys.stdout.buffer.write(result.stdout + b'\\n' * 490_000)
+        last_commit = b'\\0' + args[-2].encode() + b'\\t'
+        tail = result.stdout.rsplit(last_commit, 1)[1].partition(b'\\0')[2]
+        separator = b'' if tail else b'\\n'
+        if mode == 'total':
+            # Valid numstat rows pass framing and stay below the per-child cap.
+            frame = b'0\\t0\\tpadding.txt\\0'
+            padding = frame * (490_000 // len(frame))
+            assert len(result.stdout) + len(separator) + len(padding) < 512 * 1024
+        else:
+            padding = b'not a numstat row\\0'
+        sys.stdout.buffer.write(result.stdout + separator + padding)
         sys.exit(0)
     if mode == 'timeout':
         with open(os.environ['FIXTURE_PID'], 'a', encoding='ascii') as marker:
@@ -117,7 +129,9 @@ def make_history(git, repo):
     rename += b"data %d\n" % len(edited) + edited + b"\n"
     unusual = b'M 100644 inline "weird\\tfile.txt"\ndata 2\nx\n\n'
     unusual += b'M 100644 inline "weird\\nfile.txt"\ndata 2\ny\n\n'
-    commit(1, 100, changes=original)
+    attrs = b"weird* -diff\n"
+    policy = b"M 100644 inline .gitattributes\ndata %d\n" % len(attrs) + attrs + b"\n"
+    commit(1, 100, changes=original + policy)
     commit(2, 300, parents=b"from :1\n", changes=rename)
     commit(3, 310, ref=b"side", parents=b"from :1\n", changes=unusual)
     commit(4, 300, ref=b"side", parents=b"from :3\n")  # skew, tied with its sibling
@@ -202,6 +216,7 @@ def main():
                 assert not result.stdout
             logs = [tuple(line.split()) for line in trace.read_text().splitlines()
                     if not line.startswith("other ")]
+            assert all(name != "live-probe" for name, _ in logs), logs
             if mode == "old-race":
                 logs = [row for row in logs if row[0] != "fetch"]  # Native trace verifies rejection.
             else:
@@ -221,6 +236,8 @@ def main():
         unusual_output, _ = run(*unusual)
         assert unusual_output == run(*unusual, serial=True)[0]
         assert rb"weird\nfile.txt" in unusual_output  # cochange with the tab path
+        row, = json.loads(unusual_output)["results"]
+        assert row["additions"] == row["deletions"] == 0  # pinned binary attribute
         assert run("--limit", "10")[1] == serial_logs
         # Even on an otherwise eligible history, a definition request is a
         # provider inspection, not an ordinary uncached file inspection.
@@ -260,7 +277,7 @@ def main():
         repo.unlink()
         repo.with_name("saved-repo").rename(repo)
 
-        for mode in ("fail", "cap", "total"):
+        for mode in ("fail", "cap", "malformed", "total"):
             actual, logs = run(*inspect, mode=mode)
             assert actual == expected and logs.count(("batch", "True")) >= 9 and logs[-1:] == serial_logs, (mode, logs)
         if "--deadline" in sys.argv:
@@ -272,7 +289,7 @@ def main():
             assert all(not Path(f"/proc/{process}").exists() for process in processes)
 
         actual, logs = run(*inspect, mode="slow-probe")
-        assert actual == expected and logs == [("walk", "True"), ("attributes", "True"), *serial_logs]
+        assert actual == expected and logs == [("graph-probe", "True"), *serial_logs]
         process, started, retried = pid.read_text().split()
         assert float(retried) - float(started) < 5  # a 30 s probe, not a sub-ms benchmark
         assert not Path(f"/proc/{process}").exists()
@@ -287,25 +304,38 @@ def main():
         assert actual == expected and run(*inspect, serial=True)[0] != expected
         git(repo, "update-ref", "HEAD", head)
 
-        # A small clean topic checkout and a large unchecked-out integration
-        # ref prove batch admission and the walk use the pin, not caller HEAD.
+        # A small dirty topic and a large unchecked-out integration ref prove
+        # that batch admission and the walk use the pin, not caller state.
         git(repo, "branch", "trunk", head)
         git(repo, "switch", "-c", "short-topic", "HEAD~2300")
         git(repo, "config", "--local", "git-hotspots.integrationBranch", "trunk")
         git(repo, "config", "--local", "extensions.worktreeConfig", "true")
         git(repo, "config", "--worktree", "log.showRoot", "false")
+        decoy = repo / "new name.txt"
+        decoy.write_text("staged bytes\n")
+        git(repo, "add", "--", decoy.name)
+        decoy.write_text("unstaged bytes\n")
+        live_attrs = repo / ".gitattributes"
+        live_attrs.write_text("*.txt -diff\n")
+        fake_index = scratch / "invalid-index"
+        fake_index.write_text("not a Git index\n")
         topic_expected, logs = run(*inspect, serial=True)
         assert logs == serial_logs
         topic_data = json.loads(topic_expected)
         assert topic_data["analysis"]["history"]["head"] == head
         assert topic_data["results"] == json.loads(expected)["results"]
-        assert run(*inspect) == (topic_expected, [("walk", "True"), *[("batch", "True")] * 10])
+        topic_batched = (topic_expected, [("walk", "True"), *[("batch", "True")] * 10])
+        assert run(*inspect) == topic_batched
+        assert run(*inspect, extra={"GIT_INDEX_FILE": str(fake_index)}) == topic_batched
+        assert fake_index.read_text() == "not a Git index\n"
         actual, logs = run(*inspect, mode="move-fail", extra={"FIXTURE_SELECTED": "refs/heads/trunk"})
         assert logs.count(("batch", "True")) == 10 and logs[-1:] == serial_logs
         assert actual == topic_expected and run(*inspect, serial=True)[0] != topic_expected
         git(repo, "config", "--worktree", "--unset", "log.showRoot")
         git(repo, "config", "--local", "--unset", "extensions.worktreeConfig")
         git(repo, "config", "--local", "--unset", "git-hotspots.integrationBranch")
+        git(repo, "restore", "--staged", "--worktree", "--", decoy.name)
+        git(repo, "restore", "--worktree", "--", live_attrs.name)
         git(repo, "switch", "main")
 
         git(repo, "config", "diff.algorithm", "histogram")
@@ -330,10 +360,8 @@ def main():
         attrs.unlink()
         attrs = repo / ".gitattributes"
         attrs.write_text("* -diff\n")
-        with (repo / ".git/info/exclude").open("a") as rules:
-            rules.write("/.gitattributes\n")
-        assert run(*inspect) == (run(*inspect, serial=True)[0], [("walk", "True"), *[("batch", "True")] * 10])
-        attrs.unlink()
+        assert run(*inspect) == (expected, [("walk", "True"), *[("batch", "True")] * 10])
+        git(repo, "restore", "--worktree", "--", attrs.name)
         git(repo, "branch", "edge", "HEAD~2300")
         small = scratch / "small"
         git(scratch, "clone", "--single-branch", "--branch=edge", repo.as_uri(), str(small))
@@ -347,17 +375,19 @@ def main():
         linked = scratch / "linked\n\n"
         git(small, "worktree", "add", "--detach", str(linked), "HEAD")
         assert git(linked, "rev-parse", "--show-toplevel") == os.fsencode(linked) + b"\n"
-        assert run(*inspect, target=linked) == (small_out, serial_logs)
+        assert run(*inspect, target=linked) == (small_out, logs)
 
         separate = scratch / "separate"
         git(scratch, "clone", "--no-local", small.as_uri(), str(separate))
         git(separate, "config", "--local", "git-hotspots.integrationBranch", "edge")
         gitdir = scratch / "separate metadata\n\n"
         (separate / ".git").rename(gitdir)
-        external = {"GIT_DIR": str(gitdir), "GIT_WORK_TREE": str(separate)}
+        # A repository-owned gitfile, not environment redirects, binds the
+        # named worktree to separate metadata. /. preserves trailing newlines.
+        (separate / ".git").write_text(f"gitdir: {gitdir}/.\n")
         for option in ("--absolute-git-dir", "--git-common-dir"):
-            assert git(separate, "rev-parse", option, extra=external) == os.fsencode(gitdir) + b"\n"
-        assert run(*inspect, target=separate, extra=external) == (small_out, serial_logs)
+            assert git(separate, "rev-parse", option) == os.fsencode(gitdir) + b"\n"
+        assert run(*inspect, target=separate) == (small_out, logs)
 
         shallow = scratch / "shallow"
         git(scratch, "clone", "--no-checkout", "--depth=3", "--branch=edge", repo.as_uri(), str(shallow))

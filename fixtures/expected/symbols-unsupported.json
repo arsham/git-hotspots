@@ -1,15 +1,15 @@
 {
-  "schema_version": "1",
+  "schema_version": "2",
   "tool": { "name": "git-hotspots", "version": "0.1.0-alpha.5" },
   "analysis": {
-    "history": { "head": "1f4a60fcd8e7b98f2c8cb68d75d25c25b0c402d9", "integration_branch": "main", "head_timestamp": 1777680000, "range": null, "is_shallow": false, "is_partial": false, "auto_fetch": false, "dirty_worktree": false, "commit_count": 3 },
+    "history": { "head": "1f4a60fcd8e7b98f2c8cb68d75d25c25b0c402d9", "integration_branch": "main", "head_timestamp": 1777680000, "range": null, "is_shallow": false, "is_partial": false, "auto_fetch": false, "dirty_worktree": null, "commit_count": 3 },
     "scope": { "selected_scope": "project", "filters_active": true, "include_prefixes": [], "exclude_prefixes": [".flow/", ".zig-cache/", "zig-out/", "target/", "node_modules/", "dist/", "build/", "coverage/"], "outside_include_path_count": 0, "outside_include_change_count": 0, "excluded_path_count": 0, "excluded_change_count": 0 },
     "caveats": []
   },
   "symbols": {
     "current_only": true,
     "human_display": { "total_count": 0, "shown_count": 0, "omitted_count": 0, "default_limit": 25, "active_limit": 25, "limit_source": "default", "sort_basis": "provider order" },
-    "provider": { "name": "tree-sitter-zig", "kind": "symbol", "version": "tree-sitter-core@v0.26.9/tree-sitter-zig@v1.1.2", "contract_version": "provider-symbol-evidence-v1", "freshness": "unknown", "failure": "unsupported", "confidence": "unknown", "caveats": ["provider unsupported: only repo-relative .zig files are parsed", "no parser diagnostics or source snippets exposed"], "provenance": { "input": "working-tree:src/readme.txt", "local_only": true } },
+    "provider": { "name": "tree-sitter-zig", "kind": "symbol", "version": "tree-sitter-core@v0.26.9/tree-sitter-zig@v1.1.2", "contract_version": "provider-symbol-evidence-v1", "freshness": "unknown", "failure": "unsupported", "confidence": "unknown", "caveats": ["provider unsupported: only repo-relative .zig files are parsed", "no parser diagnostics or source snippets exposed"], "provenance": { "input": "commit:1f4a60fcd8e7b98f2c8cb68d75d25c25b0c402d9:blob:4ba0d60dbff5f499116e59b0f8ffb18c2c937b5b:path:src/readme.txt", "local_only": true } },
     "items": [
     ]
   },

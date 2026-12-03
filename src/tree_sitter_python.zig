@@ -15,7 +15,7 @@ const max_file_bytes: u64 = 1024 * 1024;
 const query_source = @embedFile("queries/python-symbols.scm");
 
 const ok_caveats = [_][]const u8{
-    "current working-tree enrichment only; file-level Git evidence remains product truth",
+    "bounded syntax enrichment only; file-level Git evidence remains product truth",
     "supported subset: module roots, class and function definitions, direct class methods, nested definitions, and module-level simple assignments",
     "range convention: one-based inclusive lines; decorated definitions include decorators",
     "provider order: module symbol first, then deterministic source order by symbol node start byte",
@@ -27,7 +27,7 @@ const unsupported_caveats = [_][]const u8{
     "no parser diagnostics or source snippets exposed",
 };
 const unavailable_caveats = [_][]const u8{
-    "current working-tree file unavailable or not a regular bounded file",
+    "pinned source absent, unavailable or not a regular bounded blob",
     "no parser diagnostics, source snippets, absolute paths, remotes, author identities, commit messages, or private repo names exposed",
 };
 const failed_caveats = [_][]const u8{
@@ -69,7 +69,7 @@ const relation_unsupported_caveats = [_][]const u8{
     "no parser diagnostics or source snippets exposed",
 };
 const relation_unavailable_caveats = [_][]const u8{
-    "relation provider unavailable or current working-tree source was not available to the bounded proof",
+    "relation provider unavailable or pinned source was not available to the bounded proof",
     "no parser diagnostics, source snippets, absolute paths, remotes, author identities, commit messages, or private repo names exposed",
 };
 const relation_oversized_caveats = [_][]const u8{
@@ -140,24 +140,13 @@ const RelationBuildState = struct {
 
 const NamedEndpointTag = enum { unresolved, external_string };
 
-pub fn extractPath(allocator: std.mem.Allocator, io: std.Io, repo_root: []const u8, repo_relative_path: []const u8) !Extraction {
+pub fn extractSource(allocator: std.mem.Allocator, repo_relative_path: []const u8, input: ?[]const u8) !Extraction {
     try provider.validateRepoRelativePath(repo_relative_path);
     if (!std.mem.endsWith(u8, repo_relative_path, ".py")) {
         return extraction(allocator, repo_relative_path, .unsupported, .unknown, .unknown, &unsupported_caveats, &.{});
     }
 
-    const source = try tree_sitter_common.readBoundedFile(allocator, io, repo_root, repo_relative_path, max_file_bytes) orelse return extraction(allocator, repo_relative_path, .unavailable, .unknown, .unknown, &unavailable_caveats, &.{});
-    defer allocator.free(source);
-
-    return extractSource(allocator, repo_relative_path, source);
-}
-
-pub fn extractSource(allocator: std.mem.Allocator, repo_relative_path: []const u8, source: []const u8) !Extraction {
-    try provider.validateRepoRelativePath(repo_relative_path);
-    if (!std.mem.endsWith(u8, repo_relative_path, ".py")) {
-        return extraction(allocator, repo_relative_path, .unsupported, .unknown, .unknown, &unsupported_caveats, &.{});
-    }
-
+    const source = input orelse return extraction(allocator, repo_relative_path, .unavailable, .unknown, .unknown, &unavailable_caveats, &.{});
     const parser = c.ts_parser_new() orelse return extraction(allocator, repo_relative_path, .failed, .unknown, .low, &failed_caveats, &.{});
     defer c.ts_parser_delete(parser);
 
@@ -424,7 +413,7 @@ fn makeRelationProvider(
     confidence: provider.Confidence,
     caveats: []const []const u8,
 ) !provider.ProviderEvidence {
-    const identity = try std.fmt.allocPrint(allocator, "working-tree:{s}", .{repo_relative_path});
+    const identity = try std.fmt.allocPrint(allocator, "source:{s}", .{repo_relative_path});
     return .{
         .name = relation_provider_name,
         .kind = .relation,
@@ -962,7 +951,9 @@ fn nodeLineRange(node: c.TSNode) provider.LineRange {
     const end = c.ts_node_end_point(node);
     return .{
         .start = start.row + 1,
-        .end = @max(start.row + 1, end.row + 1),
+        // Tree-sitter's end is exclusive. A point at the start of the next
+        // row, such as after a final newline, contains none of that row.
+        .end = if (end.column == 0 and end.row > start.row) end.row else end.row + 1,
     };
 }
 
@@ -1081,7 +1072,7 @@ test "extract source handles supported Python subset in source order" {
 
     try std.testing.expectEqual(provider.Failure.ok, result.provider.failure);
     try std.testing.expectEqual(@as(usize, 11), result.symbols.len);
-    try expectSymbol(result.symbols[0], "pkg/supported_subset.py", .module, 1, 35);
+    try expectSymbol(result.symbols[0], "pkg/supported_subset.py", .module, 1, 34);
     try expectSymbol(result.symbols[1], "CONSTANT", .other, 5, 5);
     try expectSymbol(result.symbols[2], "mutable_value", .variable, 6, 6);
     try expectSymbol(result.symbols[3], "top_function", .function, 10, 20);
@@ -1126,7 +1117,7 @@ test "extract source handles empty invalid generated unsupported and unsafe Pyth
     defer generated.deinit(std.testing.allocator);
     try std.testing.expectEqual(provider.Failure.ok, generated.provider.failure);
     try std.testing.expectEqual(@as(usize, 3), generated.symbols.len);
-    try expectSymbol(generated.symbols[0], "pkg/generated.py", .module, 1, 6);
+    try expectSymbol(generated.symbols[0], "pkg/generated.py", .module, 1, 5);
     try expectSymbol(generated.symbols[1], "AUTO_CONSTANT", .other, 2, 2);
     try expectSymbol(generated.symbols[2], "generated_function", .function, 4, 5);
     try expectCaveat(generated.symbols[2].caveats, "generated-file markers are caveated only; generated-source policy is not evaluated by this provider");

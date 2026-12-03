@@ -1,7 +1,8 @@
 const std = @import("std");
 const provider = @import("provider.zig");
+const Tree = @import("pinned_tree.zig").Tree;
 
-pub const default_max_file_bytes: u64 = 1024 * 1024;
+pub const default_max_file_bytes = 1024 * 1024;
 
 pub const Extraction = struct {
     provider: provider.ProviderEvidence,
@@ -41,7 +42,7 @@ pub fn makeExtractionWithConfig(
     symbols: []provider.CurrentSymbolEvidence,
 ) !Extraction {
     errdefer freeSymbols(allocator, symbols);
-    const identity = try std.fmt.allocPrint(allocator, "working-tree:{s}", .{repo_relative_path});
+    const identity = try std.fmt.allocPrint(allocator, "source:{s}", .{repo_relative_path});
     return .{
         .provider = .{
             .name = provider_name,
@@ -65,9 +66,21 @@ pub fn retargetHistoricalInput(
     input: provider.HistoricalProviderInput,
 ) !void {
     const identity = try provider.historicalIdentity(allocator, input);
-    allocator.free(extraction.provider.input.identity);
-    extraction.provider.input.identity = identity;
-    extraction.provider.provenance.input_identity = identity;
+    retargetInput(allocator, &extraction.provider, identity);
+}
+
+/// Take ownership of the new identity, shared by input and provenance.
+pub fn retargetInput(allocator: std.mem.Allocator, evidence: *provider.ProviderEvidence, identity: []const u8) void {
+    allocator.free(evidence.input.identity);
+    evidence.input.identity = identity;
+    evidence.provenance.input_identity = identity;
+}
+
+pub fn pinnedIdentity(a: std.mem.Allocator, tree: *const Tree, commit: []const u8, path: []const u8) ![]u8 {
+    if (tree.lookup(path)) |entry| {
+        if (entry.kind == .regular) return provider.historicalIdentity(a, .{ .path = path, .commit_id = commit, .blob_id = entry.oid });
+    }
+    return std.fmt.allocPrint(a, "commit:{s}:path:{s}", .{ commit, path });
 }
 
 pub fn freeCandidateSymbols(allocator: std.mem.Allocator, candidates: anytype) void {
@@ -90,29 +103,10 @@ pub fn freeSymbol(allocator: std.mem.Allocator, symbol: provider.CurrentSymbolEv
     }
 }
 
-pub fn readBoundedFile(allocator: std.mem.Allocator, io: std.Io, repo_root: []const u8, repo_relative_path: []const u8, max_file_bytes: u64) !?[]u8 {
-    const full_path = try std.fs.path.join(allocator, &.{ repo_root, repo_relative_path });
-    defer allocator.free(full_path);
-
-    const link_stat = std.Io.Dir.statFile(.cwd(), io, full_path, .{ .follow_symlinks = false }) catch return null;
-    if (link_stat.kind != .file) return null;
-
-    const file = std.Io.Dir.openFileAbsolute(io, full_path, .{}) catch return null;
-    defer file.close(io);
-
-    const stat = file.stat(io) catch return null;
-    if (stat.kind != .file or stat.size > max_file_bytes) return null;
-
-    const source = allocator.alloc(u8, @intCast(stat.size)) catch return null;
-    errdefer allocator.free(source);
-    const bytes_read = file.readPositionalAll(io, source, 0) catch {
-        allocator.free(source);
-        return null;
+/// Optional evidence is unavailable on a local object failure, never live.
+pub fn readPinnedSource(a: std.mem.Allocator, tree: *const Tree, path: []const u8, max_bytes: usize) !?[]u8 {
+    return tree.readRegular(a, path, max_bytes) catch |err| switch (err) {
+        error.OutOfMemory, error.Canceled => return err,
+        else => null,
     };
-    if (bytes_read != source.len) {
-        allocator.free(source);
-        return null;
-    }
-
-    return source;
 }

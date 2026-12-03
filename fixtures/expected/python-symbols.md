@@ -11,7 +11,7 @@ File-level Git-history investigation prompts, not bug predictions or code-qualit
 - Commit count: 2
 - Shallow history: false
 - Partial history: false
-- Dirty worktree: false
+- Worktree status: not checked
 - Auto fetch: false
 - Paths: repo-relative
 
@@ -34,7 +34,7 @@ File-level Git-history investigation prompts, not bug predictions or code-qualit
 
 ## Symbols
 
-Symbols are opt-in current working-tree enrichment only. They do not change score, file order, lineage, confidence, or file-level Git evidence.
+Symbols are opt-in current integration-tree enrichment only. They do not change score, file order, lineage, confidence, or file-level Git evidence.
 
 - Provider: tree\-sitter\-python
 - State: current-only
@@ -47,7 +47,7 @@ Symbols are opt-in current working-tree enrichment only. They do not change scor
 - Human display limit: 25 (default)
 - Sort basis: shown first by provider order
 - Caveats:
-  - current working\-tree enrichment only; file\-level Git evidence remains product truth
+  - bounded syntax enrichment only; file\-level Git evidence remains product truth
   - supported subset: module roots, class and function definitions, direct class methods, nested definitions, and module\-level simple assignments
   - range convention: one\-based inclusive lines; decorated definitions include decorators
   - provider order: module symbol first, then deterministic source order by symbol node start byte
@@ -56,7 +56,7 @@ Symbols are opt-in current working-tree enrichment only. They do not change scor
 
 | Name | Kind | Lines | Confidence |
 | --- | --- | ---: | --- |
-| src/example.py | module | 1-35 | high |
+| src/example.py | module | 1-34 | high |
 | CONSTANT | other | 5-5 | high |
 | mutable\_value | variable | 6-6 | high |
 | top\_function | function | 10-20 | high |
@@ -86,7 +86,7 @@ Symbols are opt-in current working-tree enrichment only. They do not change scor
 - Changes: 2
 - Additions: 34
 - Deletions: 0
-- Current size: 565
+- Pinned regular blob size (bytes): 565
 - Confidence: medium
 - Last commit: cfc3a2ced6a5
 - Lineage: Git rename edges only; no copy, split, merge, symbol, or semantic move tracking

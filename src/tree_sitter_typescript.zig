@@ -20,7 +20,7 @@ const typescript_query_source = @embedFile("queries/typescript-symbols.scm");
 const tsx_query_source = @embedFile("queries/tsx-symbols.scm");
 
 const ok_caveats = [_][]const u8{
-    "current working-tree enrichment only; file-level Git evidence remains product truth",
+    "bounded syntax enrichment only; file-level Git evidence remains product truth",
     "supported subset: module roots, class declarations, function declarations, direct class methods, module-level simple bindings, interfaces, type aliases, enums, namespaces, and deterministic TSX component-shaped bindings",
     "range convention: one-based inclusive lines; method names are bare property identifiers",
     "provider order: module symbol first, then deterministic source order by symbol node start byte",
@@ -39,7 +39,7 @@ const unsupported_tsx_caveats = [_][]const u8{
     "no parser diagnostics or source snippets exposed",
 };
 const unavailable_caveats = [_][]const u8{
-    "current working-tree file unavailable or not a regular bounded file",
+    "pinned source absent, unavailable or not a regular bounded blob",
     "no parser diagnostics, source snippets, absolute paths, remotes, author identities, commit messages, or private repo names exposed",
 };
 const failed_caveats = [_][]const u8{
@@ -89,7 +89,7 @@ const relation_cap_caveats = relation_ok_caveats ++ [_][]const u8{
     "relation candidate cap reached; emitted evidence is partial and deterministically truncated",
 };
 const relation_unavailable_caveats = [_][]const u8{
-    "relation provider unavailable or current working-tree source was not available to the bounded proof",
+    "relation provider unavailable or pinned source was not available to the bounded proof",
     "no parser diagnostics, source snippets, absolute paths, remotes, author identities, commit messages, or private repo names exposed",
 };
 const relation_oversized_caveats = [_][]const u8{
@@ -201,12 +201,7 @@ pub fn isSupportedPath(path: []const u8) bool {
     return isSupportedTypeScriptPath(path) or isSupportedTsxPath(path);
 }
 
-pub fn extractPath(allocator: std.mem.Allocator, io: std.Io, repo_root: []const u8, repo_relative_path: []const u8) !Extraction {
-    const contract = contractForPath(repo_relative_path);
-    return extractPathWithContract(allocator, io, repo_root, repo_relative_path, contract);
-}
-
-pub fn extractSource(allocator: std.mem.Allocator, repo_relative_path: []const u8, source: []const u8) !Extraction {
+pub fn extractSource(allocator: std.mem.Allocator, repo_relative_path: []const u8, source: ?[]const u8) !Extraction {
     const contract = contractForPath(repo_relative_path);
     return extractSourceWithContract(allocator, contract, repo_relative_path, source);
 }
@@ -244,24 +239,13 @@ fn tsxContract() Contract {
     };
 }
 
-fn extractPathWithContract(allocator: std.mem.Allocator, io: std.Io, repo_root: []const u8, repo_relative_path: []const u8, contract: Contract) !Extraction {
+fn extractSourceWithContract(allocator: std.mem.Allocator, contract: Contract, repo_relative_path: []const u8, input: ?[]const u8) !Extraction {
     try provider.validateRepoRelativePath(repo_relative_path);
     if (!isSupportedContractPath(contract, repo_relative_path)) {
         return extraction(allocator, contract, repo_relative_path, .unsupported, .unknown, .unknown, contract.unsupported_caveats, &.{});
     }
 
-    const source = try tree_sitter_common.readBoundedFile(allocator, io, repo_root, repo_relative_path, max_file_bytes) orelse return extraction(allocator, contract, repo_relative_path, .unavailable, .unknown, .unknown, &unavailable_caveats, &.{});
-    defer allocator.free(source);
-
-    return extractSourceWithContract(allocator, contract, repo_relative_path, source);
-}
-
-fn extractSourceWithContract(allocator: std.mem.Allocator, contract: Contract, repo_relative_path: []const u8, source: []const u8) !Extraction {
-    try provider.validateRepoRelativePath(repo_relative_path);
-    if (!isSupportedContractPath(contract, repo_relative_path)) {
-        return extraction(allocator, contract, repo_relative_path, .unsupported, .unknown, .unknown, contract.unsupported_caveats, &.{});
-    }
-
+    const source = input orelse return extraction(allocator, contract, repo_relative_path, .unavailable, .unknown, .unknown, &unavailable_caveats, &.{});
     const parser = c.ts_parser_new() orelse return extraction(allocator, contract, repo_relative_path, .failed, .unknown, .low, &failed_caveats, &.{});
     defer c.ts_parser_delete(parser);
 
@@ -510,7 +494,7 @@ fn makeRelationProvider(
     confidence: provider.Confidence,
     caveats: []const []const u8,
 ) !provider.ProviderEvidence {
-    const identity = try std.fmt.allocPrint(allocator, "working-tree:{s}", .{repo_relative_path});
+    const identity = try std.fmt.allocPrint(allocator, "source:{s}", .{repo_relative_path});
     return .{
         .name = contract.relation_provider_name,
         .kind = .relation,

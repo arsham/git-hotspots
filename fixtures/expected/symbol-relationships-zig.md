@@ -11,7 +11,7 @@ File-level Git-history investigation prompts, not bug predictions or code-qualit
 - Commit count: 1
 - Shallow history: false
 - Partial history: false
-- Dirty worktree: false
+- Worktree status: not checked
 - Auto fetch: false
 - Paths: repo-relative
 
@@ -34,7 +34,7 @@ File-level Git-history investigation prompts, not bug predictions or code-qualit
 
 ## Symbols
 
-Symbols are opt-in current working-tree enrichment only. They do not change score, file order, lineage, confidence, or file-level Git evidence.
+Symbols are opt-in current integration-tree enrichment only. They do not change score, file order, lineage, confidence, or file-level Git evidence.
 
 - Provider: tree\-sitter\-zig
 - State: current-only
@@ -47,7 +47,7 @@ Symbols are opt-in current working-tree enrichment only. They do not change scor
 - Human display limit: 6 (explicit)
 - Sort basis: shown first by provider order
 - Caveats:
-  - current working\-tree enrichment only; file\-level Git evidence remains product truth
+  - bounded syntax enrichment only; file\-level Git evidence remains product truth
   - supported subset: named Zig function declarations only
   - range convention: one\-based inclusive lines
 
@@ -81,12 +81,12 @@ Symbol relationships are opt-in bounded local provider evidence for retained ran
 
 | Kind | Direction | Source endpoint | Target endpoint | Unresolved target | Provider | Provider input | Freshness | Failure | Confidence | Evidence basis | Caveat refs |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| contains | source_to_target | file:src/relations.zig | symbol:src/relations.zig:helper:other | false | tree\-sitter\-zig\-relations | working\-tree:src/relations.zig | fresh | ok | medium | zig definition containment | C1, C2, C3, C4 |
-| contains | source_to_target | file:src/relations.zig | symbol:src/relations.zig:localHelper:function | false | tree\-sitter\-zig\-relations | working\-tree:src/relations.zig | fresh | ok | medium | zig definition containment | C1, C2, C3, C4 |
-| contains | source_to_target | file:src/relations.zig | symbol:src/relations.zig:main:function | false | tree\-sitter\-zig\-relations | working\-tree:src/relations.zig | fresh | ok | medium | zig definition containment | C1, C2, C3, C4 |
-| contains | source_to_target | file:src/relations.zig | symbol:src/relations.zig:std:other | false | tree\-sitter\-zig\-relations | working\-tree:src/relations.zig | fresh | ok | medium | zig definition containment | C1, C2, C3, C4 |
-| reference | source_to_target | symbol:src/relations.zig:\_:other | symbol:src/relations.zig:localHelper:function | false | tree\-sitter\-zig\-relations | working\-tree:src/relations.zig | fresh | ok | medium | zig identifier reference syntax | C1, C2, C3, C4 |
-| unknown | none | symbol:src/relations.zig:\_:other | unresolved:@TypeOf | true | tree\-sitter\-zig\-relations | working\-tree:src/relations.zig | fresh | ok | low | zig builtin function syntax without comptime semantic proof | C1, C2, C3, C4, C5 |
+| contains | source_to_target | file:src/relations.zig | symbol:src/relations.zig:helper:other | false | tree\-sitter\-zig\-relations | commit:6cdad5590919f0e38b3fce63422129e63f8cdc91:blob:c10a9b9760b5f4725934726e1ddb3ba7dd0ed278:path:src/relations.zig | fresh | ok | medium | zig definition containment | C1, C2, C3, C4 |
+| contains | source_to_target | file:src/relations.zig | symbol:src/relations.zig:localHelper:function | false | tree\-sitter\-zig\-relations | commit:6cdad5590919f0e38b3fce63422129e63f8cdc91:blob:c10a9b9760b5f4725934726e1ddb3ba7dd0ed278:path:src/relations.zig | fresh | ok | medium | zig definition containment | C1, C2, C3, C4 |
+| contains | source_to_target | file:src/relations.zig | symbol:src/relations.zig:main:function | false | tree\-sitter\-zig\-relations | commit:6cdad5590919f0e38b3fce63422129e63f8cdc91:blob:c10a9b9760b5f4725934726e1ddb3ba7dd0ed278:path:src/relations.zig | fresh | ok | medium | zig definition containment | C1, C2, C3, C4 |
+| contains | source_to_target | file:src/relations.zig | symbol:src/relations.zig:std:other | false | tree\-sitter\-zig\-relations | commit:6cdad5590919f0e38b3fce63422129e63f8cdc91:blob:c10a9b9760b5f4725934726e1ddb3ba7dd0ed278:path:src/relations.zig | fresh | ok | medium | zig definition containment | C1, C2, C3, C4 |
+| reference | source_to_target | symbol:src/relations.zig:\_:other | symbol:src/relations.zig:localHelper:function | false | tree\-sitter\-zig\-relations | commit:6cdad5590919f0e38b3fce63422129e63f8cdc91:blob:c10a9b9760b5f4725934726e1ddb3ba7dd0ed278:path:src/relations.zig | fresh | ok | medium | zig identifier reference syntax | C1, C2, C3, C4 |
+| unknown | none | symbol:src/relations.zig:\_:other | unresolved:@TypeOf | true | tree\-sitter\-zig\-relations | commit:6cdad5590919f0e38b3fce63422129e63f8cdc91:blob:c10a9b9760b5f4725934726e1ddb3ba7dd0ed278:path:src/relations.zig | fresh | ok | low | zig builtin function syntax without comptime semantic proof | C1, C2, C3, C4, C5 |
 
 - Row caveat references:
   - C1: candidate relation evidence only; file\-level Git evidence remains product truth
@@ -113,7 +113,7 @@ Symbol relationships are opt-in bounded local provider evidence for retained ran
 - Changes: 1
 - Additions: 13
 - Deletions: 0
-- Current size: 249
+- Pinned regular blob size (bytes): 249
 - Confidence: low
 - Last commit: 6cdad5590919
 - Lineage: None

@@ -25,8 +25,11 @@ pub const usage =
     \\  Use the sole local main or master, or set a literal local branch name
     \\  in shared repository config: git config --local git-hotspots.integrationBranch trunk
     \\  History uses one full commit pin and private temporary Git metadata outside
-    \\  the input repository, not the checkout's Git config. No checkout or fetch.
-    \\  Project settings, file sizes and current providers still read the caller's worktree.
+    \\  registered worktrees and Git directories. No checkout or Git transport.
+    \\  Git environment redirects do not override the named repository.
+    \\  Policy files accept direct paths or one external directory link.
+    \\  Project settings, file sizes and current providers use that same tree.
+    \\  Worktree files, the index and status are not investigation evidence.
     \\  Committed history requires Git with --attr-source support.
     \\
     \\Scope and filters:
@@ -46,7 +49,8 @@ pub const usage =
     \\  limit: positive integer, default 10; GIT_HOTSPOTS_LIMIT
     \\  exclude-prefix: array of literal prefixes, default []; GIT_HOTSPOTS_EXCLUDE_PREFIX
     \\  modules: project only; $schema: inert string metadata in either file
-    \\  Project .config/git-hotspots.json overrides user git-hotspots/config.json.
+    \\  Commit project .config/git-hotspots.json to the integration branch.
+    \\  It overrides the operator's user git-hotspots/config.json.
     \\  Lists replace earlier lists; scope presets still apply. Inspect ignores a
     \\  saved limit. See the user guide for paths, precedence and editor schemas.
     \\
@@ -56,9 +60,11 @@ pub const usage =
     \\                    Project file: {"modules":{"Core":["src","lib"]}}.
     \\                    If modules is absent, legacy .git-hotspots.json contains
     \\                    the bare mapping, e.g. {"Core":["src","lib"]}.
+    \\                    Commit either mapping to the integration branch.
     \\                    Use --limit to bound either ranking; unmapped is separate.
     \\                    Use the returned inspect path with --inspect and the same
-    \\                    scope/range for the file's whole observed history.
+    \\                    pin/scope/range for the file's whole observed history.
+    \\                    A follow-up resolves the integration branch anew.
     \\                    Module reports support table and json.
     \\
     \\Inspect and provider evidence:
@@ -69,10 +75,10 @@ pub const usage =
     \\  --definition-at LINE:COLUMN
     \\                    With --inspect, choose a Python direct-call name (one-based
     \\                    line and UTF-8 byte column); show same-spelling definitions
-    \\                    in the current file as syntax candidates, not bindings
+    \\                    in the pinned file as syntax candidates, not bindings
     \\  --local-lsp       With --definition-at, try one isolated local Pyright query
     \\                    on the same snapshot (Linux only, no install or network)
-    \\  --symbols         Add opt-in current working-tree Tree-sitter Zig, Go,
+    \\  --symbols         Add opt-in current integration-tree Tree-sitter Zig, Go,
     \\                    Python, JavaScript, Lua, Rust, TypeScript, or TSX
     \\                    symbols for retained ranked files, or one inspected file;
     \\                    Rust covers .rs; JavaScript covers .js, .mjs, .cjs, and
@@ -81,14 +87,13 @@ pub const usage =
     \\                    does not affect score, rank, lineage, confidence, or
     \\                    file-level evidence
     \\  --symbol-line-history
-    \\                    With --symbols, add opt-in current-line
-    \\                    Git evidence for current Zig, Go, Python, JavaScript,
-    \\                    Lua, Rust, TypeScript, or TSX symbol line ranges that match
-    \\                    the integration pin; not symbol history, lineage, or ownership
+    \\                    With --symbols, add opt-in Git blame at the integration
+    \\                    pin for those symbol line ranges; not symbol history,
+    \\                    lineage, or ownership
     \\  --historical-symbols
     \\                    With --symbols, add opt-in true historical hunk attribution
     \\                    for retained ranked-file candidates; separate from current
-    \\                    working-tree symbols and current-line evidence; does not
+    \\                    integration-tree symbols and current-line evidence; does not
     \\                    affect score, rank, lineage, confidence, or file-level evidence
     \\  --symbol-relationships
     \\                    With --symbols, add opt-in bounded local relation evidence for
@@ -125,12 +130,12 @@ pub const usage =
     \\Local-first/no-telemetry boundaries:
     \\  Hotspots are investigation prompts from deterministic local Git history,
     \\  not bug predictions, developer rankings, or objective code-quality scores.
-    \\  This alpha never fetches, pushes, uploads source, contacts remotes, or
-    \\  emits telemetry. Git-detected file renames are folded conservatively when
+    \\  This alpha denies Git transport and never uploads source, contacts remotes,
+    \\  or emits telemetry. Git-detected file renames are folded conservatively when
     \\  in scope; this is not symbol/function lineage or semantic ownership.
     \\
     \\Provider capability:
-    \\  --symbols is opt-in current working-tree symbol evidence for retained
+    \\  --symbols is opt-in current integration-tree symbol evidence for retained
     \\  ranked files, or for one inspected file when --inspect PATH is present.
     \\  Supported lanes are Zig (.zig), Go (.go), Python (.py), JavaScript (.js/.mjs/.cjs/.jsx),
     \\  Lua (.lua), Rust (.rs), TypeScript (.ts/.mts/.cts), and TSX (.tsx).

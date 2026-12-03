@@ -11,7 +11,7 @@ File-level Git-history investigation prompts, not bug predictions or code-qualit
 - Commit count: 3
 - Shallow history: false
 - Partial history: false
-- Dirty worktree: false
+- Worktree status: not checked
 - Auto fetch: false
 - Paths: repo-relative
 
@@ -28,7 +28,7 @@ File-level Git-history investigation prompts, not bug predictions or code-qualit
 
 ## Project symbols
 
-Symbols are opt-in current working-tree enrichment for retained ranked file hotspots only. They do not change score, file order, lineage, confidence, or file-level Git evidence.
+Symbols are opt-in current integration-tree enrichment for retained ranked file hotspots only. They do not change score, file order, lineage, confidence, or file-level Git evidence.
 
 - Files with supported provider reports: 4
 - Total symbols: 3
@@ -95,7 +95,7 @@ Historical symbols are opt-in true historical hunk attribution for retained rank
 - Changes: 2
 - Additions: 18
 - Deletions: 3
-- Current size: 102
+- Pinned regular blob size (bytes): 102
 - Confidence: medium
 - Last commit: f614c7a5973c
 - Lineage: None
@@ -115,7 +115,7 @@ Historical symbols are opt-in true historical hunk attribution for retained rank
 - Changes: 1
 - Additions: 1
 - Deletions: 0
-- Current size: 24
+- Pinned regular blob size (bytes): None
 - Confidence: low
 - Last commit: f900be851f50
 - Lineage: None
@@ -126,7 +126,7 @@ Historical symbols are opt-in true historical hunk attribution for retained rank
 - Evidence commits:
   - commit=f900be851f50 timestamp=1777593600 additions=1 deletions=0
 - Row caveats:
-  - None
+  - path is a symlink at the integration pin; no regular blob size
 
 ### 3. src/readme.txt
 
@@ -134,7 +134,7 @@ Historical symbols are opt-in true historical hunk attribution for retained rank
 - Changes: 1
 - Additions: 1
 - Deletions: 0
-- Current size: 8
+- Pinned regular blob size (bytes): 8
 - Confidence: low
 - Last commit: f900be851f50
 - Lineage: None
@@ -153,7 +153,7 @@ Historical symbols are opt-in true historical hunk attribution for retained rank
 - Changes: 1
 - Additions: 1
 - Deletions: 0
-- Current size: 24
+- Pinned regular blob size (bytes): 24
 - Confidence: low
 - Last commit: f900be851f50
 - Lineage: None
@@ -172,7 +172,7 @@ Historical symbols are opt-in true historical hunk attribution for retained rank
 - Changes: 1
 - Additions: 1
 - Deletions: 0
-- Current size: 23
+- Pinned regular blob size (bytes): 23
 - Confidence: low
 - Last commit: 1f4a60fcd8e7
 - Lineage: None

@@ -1,10 +1,10 @@
 git-hotspots: file-level Git-history investigation prompts
 integration branch: "main"; pin 1f4a60fcd8e7b98f2c8cb68d75d25c25b0c402d9
-commits=3 shallow=false partial=false dirty=false auto_fetch=false
+commits=3 shallow=false partial=false worktree_status=not_checked auto_fetch=false
 scope: selected=project include_prefixes=[] exclude_prefixes=[.flow/,.zig-cache/,zig-out/,target/,node_modules/,dist/,build/,coverage/] outside_include_paths=0 outside_include_changes=0 excluded_paths=0 excluded_changes=0
 inspect: requested=src/example.zig matched=src/example.zig rank=1
 symbols: provider=tree-sitter-zig state=current-only freshness=fresh failure=ok confidence=high total=2 shown=1 omitted=1 limit=1 limit_source=explicit sort_basis="provider order"
-symbols caveat: current working-tree enrichment only; file-level Git evidence, score, file order, lineage, and confidence are unchanged
+symbols caveat: current integration-tree enrichment only; file-level Git evidence, score, file order, lineage, and confidence are unchanged
 
 rank  score   changes churn   confidence lineage path
 1     46.8    2       21      medium     no      src/example.zig
