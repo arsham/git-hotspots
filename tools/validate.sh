@@ -657,6 +657,8 @@ explain_output_checks() {
   grep -q -- '--explain' "$help_out" || return 1
   grep -q -- '--version' "$help_out" || return 1
   grep -q -- '--inspect PATH' "$help_out" || return 1
+  grep -q -- '--definition-at LINE:COLUMN' "$help_out" || return 1
+  grep -q -- '--local-lsp' "$help_out" || return 1
   grep -q -- '--modules ' "$help_out" || return 1
   grep -q -- '--module NAME' "$help_out" || return 1
   grep -Fq -- '.git-hotspots.json' "$help_out" || return 1
@@ -797,6 +799,11 @@ cli_misuse_matrix_checks() {
   assert_cli_error symbol-limit-zero '--symbol-limit must be a positive integer' --inspect src/app.zig --symbols --symbol-limit 0 || return 1
   assert_cli_error symbol-limit-invalid '--symbol-limit must be a positive integer' --inspect src/app.zig --symbols --symbol-limit nope || return 1
   assert_cli_error inspect-limit '--limit cannot be combined with --inspect' --repo fixtures/basic --inspect src/app.txt --limit 1 || return 1
+  assert_cli_error definition-without-inspect 'use --definition-at LINE:COLUMN once with --inspect PATH' --definition-at 1:1 || return 1
+  assert_cli_error definition-coordinate '--definition-at requires positive decimal LINE:COLUMN' --inspect src/app.py --definition-at 1:0 || return 1
+  assert_cli_error local-lsp-without-definition 'use --local-lsp once with --inspect PATH --definition-at LINE:COLUMN' --inspect src/app.py --local-lsp || return 1
+  assert_cli_error definition-explain '--explain cannot be combined' --definition-at 1:1 --explain || return 1
+  assert_cli_error version-local-lsp '--version cannot be combined' --version --local-lsp || return 1
 
   assert_cli_error repo-missing '--repo requires a local Git worktree path' --repo || return 1
   assert_cli_error limit-missing '--limit requires a positive integer value' --limit || return 1
@@ -826,6 +833,7 @@ cli_misuse_matrix_checks() {
   assert_cli_help historical-symbols-help --historical-symbols --help || return 1
   assert_cli_help symbol-relationships-help --symbol-relationships --help || return 1
   assert_cli_help repo-help --repo --help || return 1
+  assert_cli_help local-lsp-help --local-lsp --definition-at --help || return 1
 
   zig_run_out=$ARTIFACT_DIR/cli-zig-run-symbol-line-history.out
   zig_run_err=$ARTIFACT_DIR/cli-zig-run-symbol-line-history.err
@@ -1006,6 +1014,10 @@ docs_manual_checks() {
     grep -Fq 'rows[].inspect_path' "$module_doc" || return 1
   done
   grep -Fq 'tests/module-investigation.py' docs/developer-guide.md || return 1
+  for definition_doc in README.md docs/user-guide.md docs/developer-guide.md man/git-hotspots.1; do
+    grep -Fq -- '--definition-at' "$definition_doc" || return 1
+    grep -Fq -- '--local-lsp' "$definition_doc" || return 1
+  done
   sh tools/validate-doc-surfaces.sh
 }
 
@@ -1131,7 +1143,8 @@ from pathlib import Path
 files = [Path('build.zig')]
 for root in ('src', 'tests', 'tools'):
     files.extend(Path(root).glob('**/*'))
-files = [p for p in files if p.is_file() and p.suffix in {'.zig', '.sh'}]
+files = [p for p in files if p.is_file() and
+         (p.suffix in {'.zig', '.sh'} or (p.parts[0] == 'src' and p.suffix == '.py'))]
 
 forbidden = [
     ('network command', re.compile(r'\b(curl|wget|nc|netcat|ssh|scp|rsync)\b')),
@@ -2429,6 +2442,8 @@ if cli_misuse_matrix_checks; then
 else
   fail_rung "CLI misuse matrix diagnostics" "parser diagnostic matrix failed"
 fi
+run_quiet "Python definition CLI and synthetic protocol proof" python3 -B tests/python-definition.py "$EXE_ABS"
+
 printf 'validate: RUN provider capability matrix drift checks\n'
 if capability_matrix_checks; then
   note_fallback "provider capability matrix: python3 compared README/explain/help claims with supported and unsupported inspect behaviour"

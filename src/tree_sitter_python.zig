@@ -1,5 +1,6 @@
 const std = @import("std");
 const provider = @import("provider.zig");
+const model = @import("model.zig");
 const tree_sitter_common = @import("tree_sitter_common.zig");
 
 const c = @import("tree_sitter_c");
@@ -235,6 +236,64 @@ pub fn extractSource(allocator: std.mem.Allocator, repo_relative_path: []const u
 
     symbols_owned = false;
     return extraction(allocator, repo_relative_path, .ok, .fresh, .high, caveatsForModule(generated), symbols);
+}
+
+// The caller supplies a bounded UTF-8 snapshot and checks the selection is on a line.
+pub fn definitionCandidates(allocator: std.mem.Allocator, source: []const u8, byte: u32) !model.DefinitionSyntax {
+    const parser = c.ts_parser_new() orelse return .{ .status = .failed };
+    defer c.ts_parser_delete(parser);
+    if (!c.ts_parser_set_language(parser, tree_sitter_python())) return .{ .status = .failed };
+    const tree = c.ts_parser_parse_string(parser, null, source.ptr, @intCast(source.len)) orelse return .{ .status = .failed };
+    defer c.ts_tree_delete(tree);
+    const root = c.ts_tree_root_node(tree);
+    if (c.ts_node_has_error(root)) return .{ .status = .invalid_source };
+
+    const occurrence = c.ts_node_named_descendant_for_byte_range(root, byte, byte + 1);
+    if (c.ts_node_is_null(occurrence) or !nodeTypeIs(occurrence, "identifier") or
+        !isCallFunctionNode(occurrence)) return .{ .status = .no_call };
+    const spelling = nodeSourceSlice(source, occurrence).?;
+
+    var names: [model.definition_range_limit]model.DefinitionRange = undefined;
+    var count: usize = 0;
+    var truncated = false;
+    var cursor = c.ts_tree_cursor_new(root);
+    defer c.ts_tree_cursor_delete(&cursor);
+    scan: while (true) {
+        const node = c.ts_tree_cursor_current_node(&cursor);
+        if (nodeTypeIs(node, "function_definition") or nodeTypeIs(node, "class_definition")) {
+            const name = c.ts_node_child_by_field_name(node, "name", "name".len);
+            if (nodeSourceSlice(source, name)) |candidate| {
+                if (std.mem.eql(u8, spelling, candidate)) {
+                    if (count == names.len) {
+                        truncated = true;
+                        break;
+                    }
+                    names[count] = definitionNameRange(name);
+                    count += 1;
+                }
+            }
+        }
+        if (c.ts_tree_cursor_goto_first_child(&cursor)) continue;
+        while (true) {
+            if (c.ts_tree_cursor_goto_next_sibling(&cursor)) continue :scan;
+            if (!c.ts_tree_cursor_goto_parent(&cursor)) break :scan;
+        }
+    }
+    return .{
+        .status = .found,
+        .occurrence = definitionNameRange(occurrence),
+        .candidates = try allocator.dupe(model.DefinitionRange, names[0..count]),
+        .truncated = truncated,
+    };
+}
+
+fn definitionNameRange(node: c.TSNode) model.DefinitionRange {
+    const start = c.ts_node_start_point(node);
+    const end = c.ts_node_end_point(node);
+    return .{
+        .start = .{ .line = start.row + 1, .column = start.column + 1 },
+        .end = .{ .line = end.row + 1, .column = end.column + 1 },
+    };
 }
 
 pub fn extractRelationsSource(allocator: std.mem.Allocator, repo_relative_path: []const u8, source: []const u8, options: RelationOptions) !RelationExtraction {

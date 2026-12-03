@@ -52,6 +52,9 @@ workflows.
   `--symbol-line-history`, revision-local hunk attribution with
   `--historical-symbols`, or bounded syntax relationships with
   `--symbol-relationships`. The latter three require `--symbols`.
+- [Inspect a Python call](docs/user-guide.md#which-definition-does-this-python-call-refer-to)
+  with `--inspect PATH --definition-at LINE:COLUMN`. Compare same-spelling syntax
+  candidates with optional isolated local Pyright evidence (`--local-lsp`).
 
 Symbol providers cover Zig, Go, Python, JavaScript, Lua, Rust, TypeScript and
 TSX with lane-specific boundaries. Unsupported files retain file evidence;

@@ -58,6 +58,7 @@ pub fn renderTable(allocator: std.mem.Allocator, writer: anytype, analysis: mode
     if (analysis.project_symbol_report) |project_symbols| try renderProjectSymbolRows(allocator, writer, project_symbols, analysis.symbol_display);
     if (analysis.historical_symbol_report) |historical_symbols| try renderHistoricalSymbolRows(writer, analysis, historical_symbols);
     if (analysis.relation_report) |relation_report| try renderSymbolRelationshipRows(writer, analysis, relation_report);
+    if (analysis.definition_at) |definition| try @import("report_definition.zig").render(writer, definition, false);
     try writer.print("\nScores are deterministic prompts for investigation, not bug predictions or code-quality ratings.\n", .{});
 }
 

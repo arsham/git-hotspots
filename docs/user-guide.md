@@ -292,6 +292,68 @@ canonical current path. Use the Git-style `\t` escape for a tab in a path, for
 example `--inspect 'weird/tab\tname.txt'`; literal control characters are
 invalid.
 
+### Which definition does this Python call refer to?
+
+In the matched `.py` file, pick a position inside a direct call name such as
+`choose` in `choose()`, not an attribute in `obj.choose()`. Supply `LINE:COLUMN`
+as positive decimal integers. Both are one-based; the column counts UTF-8
+bytes, not display cells or characters. Tabs are one byte. A column within a
+multi-byte character selects that character; reported range ends are exclusive.
+
+```sh
+./zig-out/bin/git-hotspots --inspect src/example.py --definition-at 12:5
+./zig-out/bin/git-hotspots --inspect src/example.py --definition-at 12:5 --local-lsp --format json
+```
+
+The first command finds the call occurrence and same-spelling `def` and `class`
+names in source order. It does not resolve scope or binding. An empty candidate
+list can be useful: the call could refer to an assignment, an import or a
+builtin. This check needs no external language tooling. It reads one UTF-8
+regular file up to 128 KiB from the current working tree (including uncommitted
+changes), rejecting symlinks in its path. Snapshot support requires Linux with
+`openat2` and `/proc/self/fd` to pin the regular file before opening it for
+reading. On other platforms the snapshot is unavailable; Git inspection still
+runs.
+
+`--local-lsp` requests one definition from Pyright using the same snapshot. It
+is never saved or run by default. This needs Linux with unprivileged Bubblewrap,
+system Python 3.9+ and Node, and a trusted Pyright package in the system npm or
+local-account Mason layout described in the
+[developer guide](developer-guide.md#python-definition-proof). Pyright receives
+an in-memory document with a synthetic URI, no workspace, checkout, inherited
+configuration, or host network. No downloads, project indexing or unsandboxed
+retry are attempted. It cannot establish full-project bindings or past
+behaviour. Missing or unsuccessful provider evidence does not discard the
+syntax observation or change Git results, renames, score, rank or symbol rows.
+
+JSON adds `definition_at` only when requested. It contains the matched `path`,
+selected `position`, `basis`, `coordinates`, `snapshot_sha256` (null if no
+snapshot), two separate observations and their `comparison`. Table and
+Markdown show the same evidence. Ranges have `start` and `end` points, each with
+`line` and `column`. Neither view exports source snippets, foreign URIs or raw
+provider diagnostics.
+
+- `syntax.status`: `found` provides the `occurrence` and possibly empty
+  `candidates`; `no_call` means a valid position outside a direct-call name;
+  `invalid_position` means outside the line's bytes; `invalid_source` means
+  the snapshot failed the UTF-8, NUL, line-ending or Tree-sitter parse checks.
+  These checks do not validate Python compiler semantics or interpret encoding
+  declarations. `unsupported` means not a `.py` file; `unavailable` covers
+  missing, unsafe or oversized input and unsupported snapshot platforms;
+  `failed` means syntax extraction could not run.
+- `lsp.status`: `not_requested` means no opt-in, `not_run` means no admitted
+  occurrence, and `unavailable`, `timed_out` and `failed` identify different
+  provider limits or errors. `no_result` is an empty answer. `outside_document`
+  means all answers were discarded as foreign. `resolved` and `multiple` mean
+  one or several distinct accepted same-document ranges. `discarded_foreign`
+  also flags mixed replies with at least one rejected foreign location.
+- `comparison`: `matches_candidates` means every accepted range matches a
+  syntax candidate's name range; `disagreement` means at least one does not
+  match the complete candidate list. `inconclusive` marks a comparison limited
+  by truncation; `not_compared` means there was no accepted Pyright range.
+  Either observation reports at most 16 ranges and sets `truncated` if it
+  omitted more. Agreement is not proof that candidate syntax resolves a call.
+
 ### Add current symbols
 
 Use `--symbols` when you want current working-tree symbol evidence for supported

@@ -5,6 +5,7 @@ const git = @import("git.zig");
 const modules = @import("modules.zig");
 const historical_symbol_pipeline = @import("historical_symbol_pipeline.zig");
 const relation_aggregation = @import("relation_aggregation.zig");
+const definition_at = @import("definition_at.zig");
 const report = @import("report.zig");
 const provider_selection = @import("provider_selection.zig");
 const explain = @import("explain.zig");
@@ -28,6 +29,9 @@ pub fn run(allocator: std.mem.Allocator, io: std.Io, env: std.process.Environ.Ma
             error.MissingIncludePrefixValue => try stderr.print("error: --include-prefix requires a repo-relative path prefix; use git-hotspots --include-prefix PATH\n", .{}),
             error.MissingExcludePrefixValue => try stderr.print("error: --exclude-prefix requires a repo-relative path prefix; use git-hotspots --exclude-prefix PATH\n", .{}),
             error.MissingInspectValue => try stderr.print("error: --inspect requires an exact repo-relative Git path; use git-hotspots --inspect PATH\n", .{}),
+            error.InvalidDefinitionPosition => try stderr.writeAll("error: --definition-at requires positive decimal LINE:COLUMN (one-based line and UTF-8 byte column)\n"),
+            error.InvalidDefinitionCombination => try stderr.writeAll("error: use --definition-at LINE:COLUMN once with --inspect PATH\n"),
+            error.InvalidLocalLspCombination => try stderr.writeAll("error: use --local-lsp once with --inspect PATH --definition-at LINE:COLUMN\n"),
             error.MissingModuleValue => try stderr.writeAll("error: --module requires a saved module name; use --modules to list active names\n"),
             error.InvalidModuleCombination => try stderr.writeAll("error: use either --modules or --module NAME with table or json, without --inspect or symbol options\n"),
             error.UnknownOption => try stderr.print("error: unknown option; run git-hotspots --help for supported options\n", .{}),
@@ -136,6 +140,11 @@ pub fn run(allocator: std.mem.Allocator, io: std.Io, env: std.process.Environ.Ma
     if (cfg.symbol_relationships) {
         try writeProgress(progress, "reading symbol relationship evidence");
         try relation_aggregation.attach(allocator, io, &analysis, .{});
+    }
+
+    if (cfg.definition_at) |position| {
+        try writeProgress(progress, "reading current Python definition evidence");
+        try definition_at.attach(allocator, io, &analysis, position, cfg.local_lsp);
     }
 
     try writeProgress(progress, "rendering report");

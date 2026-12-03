@@ -48,7 +48,9 @@ For task-specific detail:
 - `src/relation_aggregation.zig` owns bounded opt-in relationship aggregation
   for retained ranked-file candidates.
 - `src/tree_sitter_*.zig` modules own language-specific current-symbol and
-  revision-local extraction.
+  revision-local extraction. `src/definition_at.zig` owns the selected Python
+  call snapshot, comparison and embedded Pyright adapter launch. The Python
+  grammar provider owns occurrence and syntax candidate extraction.
 - `src/report*.zig` owns deterministic table, JSON, Markdown, and symbol report
   rendering.
 - `tests/integration.sh` protects executable behaviour and public output
@@ -92,9 +94,11 @@ File-level local Git-history evidence is the product truth. Provider output is
 optional current-file enrichment for ranked files with `--symbols`, optional
 current-line evidence with `--symbol-line-history`, optional historical hunk
 attribution with `--historical-symbols`, or optional relationship evidence with
-`--symbol-relationships`. It must not change score, rank, confidence,
-co-change evidence, Git rename lineage, scope, or inclusion and exclusion
-decisions.
+`--symbol-relationships`. `--definition-at LINE:COLUMN` adds a separate
+snapshot-based observation for one inspected Python direct call, with
+`--local-lsp` enabling one same-document comparison. Provider output must not
+change score, rank, confidence, co-change evidence, Git rename lineage, scope,
+or inclusion and exclusion decisions.
 
 History and provider routes must stay bounded and deterministic on large
 repositories. File-level Git log parsing enforces internal commit and changed
@@ -154,6 +158,58 @@ Capability documentation has one direction of travel:
 When those documents disagree, prefer the executable fixtures and validation
 checks, then update the user-facing summary. Do not add a second competing
 capability matrix.
+
+## Python definition proof
+
+`tests/python-definition.py` exercises the CLI on a temporary synthetic Git
+history and uses a fake peer at the embedded adapter's stdio protocol boundary.
+The product has no command override or test transport. Normal validation does
+not require or start Pyright. To require the real isolated proof as well:
+
+```sh
+zig build
+python3 tests/python-definition.py zig-out/bin/git-hotspots --require-pyright
+```
+
+The required proof sends only synthetic Python. It checks different shadowed
+bindings in one document, Unicode offsets, disagreement with the syntax
+candidate list, provider absence, and report parity. Test-only mount namespaces
+also exercise the actual CLI supervisor with a TERM-ignoring adapter and
+worker on a deadline and on oversized adapter output, and with the parent
+exiting during discovery. A separate Bubblewrap probe verifies that launcher
+exit terminates a server and its worker. No real checkout source is sent in
+these checks.
+
+The optional adapter runs fixed `/usr/bin/python3` in isolated mode, with an
+empty environment and neutral working directory. The server requires an
+installed `/usr/bin/bwrap`, `/usr/bin/node`, and a compatible glibc Node
+runtime (x86_64 or AArch64). It recognises the `pyright` npm package in
+`/usr/lib/node_modules` or `/usr/local/lib/node_modules`, or under the calling
+local account's `.cache/nvim/mason/packages/pyright/node_modules`. These are
+trusted, stable installations, not project dependencies or user-selected
+commands. Unrecognised layouts, including a runtime requiring other system
+data, can fail closed.
+
+The adapter launches Bubblewrap with separate network, IPC, process and mount
+namespaces, a private home and temp directory, no inherited env, and only
+read-only Node, ELF dependencies, and Pyright code/data mounts. It does not
+mount the host root, home, checkout, socket directories or Python environment.
+The synthetic LSP file URI names `/work/input.py`, with no file on disk.
+There is no workspace, indexing configuration, or external-location output.
+Protocol limits are 64 KiB per inbound message and 256 KiB total inbound
+traffic; the exchange has a four-second adapter deadline and an outer
+six-second guard. On cleanup the CLI hard-kills and reaps its owned process
+group, including adopted children in that group. Linux parent-death signals
+stop the adapter and discovery process if their parents disappear; if the CLI
+is already gone, Linux reparents orphans for reaping. Bubblewrap ties the server
+and its private PID namespace to the launcher's lifetime. Neither a shell nor
+an unsandboxed fallback is used.
+
+These controls limit source exposure, protocol sizes and ordinary elapsed
+time. They do not impose host-wide process or memory quotas, defend against a
+hostile or concurrently changing trusted install, or guarantee a hard
+real-time deadline. A task stuck in uninterruptible kernel I/O can delay
+termination and reaping.
 
 ## Validation ladder
 

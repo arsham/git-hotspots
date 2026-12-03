@@ -128,6 +128,27 @@ path. Use the Git-style
 .B \et
 escape to target a tab in a path.
 .TP
+.BI --definition-at " LINE:COLUMN"
+With
+.BR --inspect ,
+select a position inside the direct-call name in the matched Python file.
+Use one-based lines and UTF-8 byte columns, not display columns.
+The report adds the occurrence and same-spelling def/class name ranges from
+one current snapshot. Ends are exclusive. Syntax candidates are not resolved
+bindings, and no external language tooling runs by default.
+Snapshot reads require safe Linux file pinning; otherwise the snapshot
+is unavailable and Git inspection still runs.
+.TP
+.B --local-lsp
+With
+.BR --definition-at ,
+opt into one bounded Pyright definition request on the same snapshot.
+Requires an already installed supported Pyright/Node/Python setup and
+unprivileged Bubblewrap on Linux. The server receives no workspace or checkout,
+has no host network, and there is no unsandboxed retry. The table, JSON and
+Markdown section distinguishes missing, failed, empty, multiple and disagreeing
+evidence. Syntax and Git evidence remain separate and usable on failure.
+.TP
 .B --symbols
 Add opt-in current working-tree Tree-sitter symbol evidence for Zig, Go,
 Python, JavaScript, Lua, Rust, TypeScript, or TSX files among retained ranked
@@ -196,6 +217,7 @@ Optionally add current symbol evidence for ranked files or one inspected file:
 git-hotspots --repo . --symbols --format markdown
 git-hotspots --repo . --inspect src/main.zig --format markdown
 git-hotspots --repo . --inspect src/main.zig --symbols --format markdown
+git-hotspots --inspect src/example.py --definition-at 12:5 --format json
 git-hotspots --repo . --symbols --symbol-line-history --format markdown
 git-hotspots --repo . --inspect src/main.zig --symbols --symbol-line-history --format markdown
 git-hotspots --repo . --symbols --historical-symbols --format markdown
