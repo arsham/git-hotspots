@@ -195,6 +195,87 @@ fixture's ordinary file JSON byte-for-byte with and without saved settings.
 To provide a separate fixture for a help-only investigation, run
 `sh tests/fixtures/module-repo.sh PATH` with a new destination directory.
 
+### Uncached history baseline
+
+`tools/history-baseline.py` measures the full project-scope history report with
+its displayed ranking bounded to ten files, followed by `--inspect` of the first
+returned file. Both use JSON, progress and new processes, without optional
+providers or an application cache. The tool checks the clean, complete input
+and its full HEAD before and after every sample. It compares SHA-256 digests of
+complete output bytes within each series; a private oracle checks across series.
+The oracle contains a commit ID and output digests: keep it in private scratch,
+never publish it. A changed input or report fails the comparison. Do not use
+`--since` as a substitute for a pin.
+
+Use an isolated ReleaseFast build and clean disposable clones, not a live source
+worktree. The following is an optional small public fixture exercise, not a
+large-history performance proxy. The generator's untracked mapping is removed
+because this benchmark measures file reports, not module reports:
+
+```sh
+zig build -Doptimize=ReleaseFast
+scratch=$(mktemp -d)
+sh tests/fixtures/module-repo.sh "$scratch/repo"
+rm "$scratch/repo/.git-hotspots.json"
+pin=ab77efede092bfd831420cd431a8c66627cc1285
+python3 tools/history-baseline.py --exe zig-out/bin/git-hotspots \
+  --repo "$scratch/repo" --pin "$pin" --write-oracle "$scratch/oracle.json"
+python3 tools/history-baseline.py --exe zig-out/bin/git-hotspots \
+  --repo "$scratch/repo" --pin "$pin" --check-oracle "$scratch/oracle.json"
+python3 tests/history-baseline.py zig-out/bin/git-hotspots
+```
+
+For real histories, clone locally with hooks disabled and no hardlinks, pin a
+full commit in each disposable clone, and ensure neither clone is shallow,
+partial, dirty or configured with project settings. Use the same executable,
+settings, scope and output mode for comparisons. Disable lazy fetching and
+network protocols; do not run tools in the source repositories. Keep clone
+paths, private pins, oracles and raw output out of retained evidence. The
+harness uses an empty home and global Git configuration, disables Git hooks,
+replace objects, optional locks and lazy fetch, and permits only local Git
+transport. Run a series for each input with `--write-oracle`, then compare a
+future series on the same pinned clones using `--check-oracle`. It does not
+flush OS caches. Use the machine lock for builds and the entire timed series
+when sharing a machine with another benchmark; do not nest lock acquisition.
+
+Each series reports its first observation separately from seven or more
+subsequent new-process samples, with median and range. The inspection follows
+all report samples, so its first observation is already OS-warmed. External
+wall includes process startup and pipe collection. Linux `wait4` peak RSS is
+the maximum of the process and its descendants, not their simultaneous total;
+it does not measure the entire machine. Progress phases are internal timings;
+`outside_phases_ms` is wall minus their sum and includes startup, rendering,
+other uninstrumented work and measurement overhead. Phase medians need not sum
+to the wall median. First observation is not a claim of cold or flushed cache.
+
+#### Local baseline observation
+
+On one local machine, ReleaseFast at `26cc0c4` scanned a clean public clone
+(335 commits) and a private complete-history clone (3,250 commits). Both ran
+full project-scope history, with ten displayed file rows and no time bound.
+The public clone had already had an exploratory report; clone preparation and
+input checks also warmed the OS cache. No flushed-cache claim is possible.
+Report preceded inspection for each input. Seven subsequent samples gave:
+
+| Input and workload | First wall ms | Subsequent wall median (range) ms | Peak RSS median (range) KiB | Git read/parse median ms | Other phases median ms | Outside phases median ms |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Public report | 324.8 | 306.2 (300.1-308.7) | 75,316 (74,052-77,304) | 205 | 83 check, 12 score | 6.1 |
+| Public inspect | 291.4 | 308.0 (295.7-315.0) | 75,272 (73,900-78,152) | 207 | 82 check, 12 score | 6.0 |
+| Larger report | 1,261.2 | 1,259.1 (1,191.8-1,283.8) | 141,884 (141,472-142,360) | 1,070 | 37 check, 128 score | 15.8 |
+| Larger inspect | 1,259.5 | 1,248.9 (1,185.9-1,272.8) | 142,064 (141,384-142,288) | 1,069 | 39 check, 128 score | 15.3 |
+
+The larger input's observed wall ranges span about 92 ms and 87 ms respectively;
+Git read/parse dominates the measured phases. A second, already warmed series,
+which also rejected partial-clone configuration and checked the private oracle,
+had report medians of 306.6 and 1,316.9 ms, and inspection medians of 315.9
+and 1,250.7 ms, for the public and larger inputs respectively. Its larger-input
+report range was 1,230.4-1,368.7 ms; inspection was 1,167.2-1,287.0 ms. The
+spread includes machine and OS effects that these measurements do not isolate.
+These sequential samples do not establish a confidence interval, a portable
+budget, or a meaningful improvement threshold. Fix the threshold, workload and
+regression guard before measuring or selecting any optimisation. Repeat evidence
+checks against the private oracle.
+
 Module counts use `git log --numstat -z` with explicit rename endpoints.
 Merge commits appear in the history walk, but no per-parent merge diffs are
 counted, matching the ordinary default evidence. A detail report uses Git raw

@@ -2509,6 +2509,7 @@ else
 fi
 
 run_quiet "saved module Git oracle and drill-down" python3 tests/module-investigation.py "$EXE" "$ARTIFACT_DIR"
+run_quiet "uncached history baseline fixture" python3 tests/history-baseline.py "$EXE"
 
 printf 'validate: RUN deterministic fixture JSON and Markdown\n'
 if fixture_json_checks; then
