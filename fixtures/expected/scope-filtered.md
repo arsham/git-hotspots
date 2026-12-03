@@ -5,12 +5,13 @@ File-level Git-history investigation prompts, not bug predictions or code-qualit
 ## Run summary
 
 - Tool: git-hotspots 0.1.0-alpha.5
-- Head commit: 158d6f63309fda6a5e7db0068bbbf28f265dc32f
+- Integration branch: main
+- Head commit (pinned): 158d6f63309fda6a5e7db0068bbbf28f265dc32f
 - Range: None
 - Commit count: 5
 - Shallow history: false
 - Partial history: false
-- Dirty worktree: false
+- Worktree status: not checked
 - Auto fetch: false
 - Paths: repo-relative
 
@@ -54,7 +55,7 @@ File-level Git-history investigation prompts, not bug predictions or code-qualit
 - Changes: 3
 - Additions: 3
 - Deletions: 0
-- Current size: 38
+- Pinned regular blob size (bytes): 38
 - Confidence: high
 - Last commit: 158d6f63309f
 - Lineage: None
@@ -77,7 +78,7 @@ File-level Git-history investigation prompts, not bug predictions or code-qualit
 - Changes: 3
 - Additions: 5
 - Deletions: 1
-- Current size: 39
+- Pinned regular blob size (bytes): 39
 - Confidence: high
 - Last commit: 158d6f63309f
 - Lineage: None
@@ -100,7 +101,7 @@ File-level Git-history investigation prompts, not bug predictions or code-qualit
 - Changes: 2
 - Additions: 2
 - Deletions: 0
-- Current size: 36
+- Pinned regular blob size (bytes): 36
 - Confidence: medium
 - Last commit: 1806413f9ecf
 - Lineage: None
@@ -122,7 +123,7 @@ File-level Git-history investigation prompts, not bug predictions or code-qualit
 - Changes: 2
 - Additions: 2
 - Deletions: 0
-- Current size: 22
+- Pinned regular blob size (bytes): 22
 - Confidence: medium
 - Last commit: 1806413f9ecf
 - Lineage: None
@@ -144,7 +145,7 @@ File-level Git-history investigation prompts, not bug predictions or code-qualit
 - Changes: 2
 - Additions: 2
 - Deletions: 0
-- Current size: 24
+- Pinned regular blob size (bytes): 24
 - Confidence: medium
 - Last commit: 1806413f9ecf
 - Lineage: None
@@ -166,7 +167,7 @@ File-level Git-history investigation prompts, not bug predictions or code-qualit
 - Changes: 2
 - Additions: 2
 - Deletions: 0
-- Current size: 22
+- Pinned regular blob size (bytes): 22
 - Confidence: medium
 - Last commit: 1806413f9ecf
 - Lineage: None
@@ -188,7 +189,7 @@ File-level Git-history investigation prompts, not bug predictions or code-qualit
 - Changes: 2
 - Additions: 1
 - Deletions: 0
-- Current size: 9
+- Pinned regular blob size (bytes): 9
 - Confidence: medium
 - Last commit: a707ef7e560a
 - Lineage: Git rename edges only; no copy, split, merge, symbol, or semantic move tracking
@@ -211,7 +212,7 @@ File-level Git-history investigation prompts, not bug predictions or code-qualit
 - Changes: 1
 - Additions: 0
 - Deletions: 0
-- Current size: 16
+- Pinned regular blob size (bytes): 16
 - Confidence: low
 - Last commit: 1806413f9ecf
 - Lineage: Git rename edges only; no copy, split, merge, symbol, or semantic move tracking
@@ -233,7 +234,7 @@ File-level Git-history investigation prompts, not bug predictions or code-qualit
 - Changes: 1
 - Additions: 1
 - Deletions: 0
-- Current size: 13
+- Pinned regular blob size (bytes): 13
 - Confidence: low
 - Last commit: b37980bad093
 - Lineage: None
@@ -254,7 +255,7 @@ File-level Git-history investigation prompts, not bug predictions or code-qualit
 - Changes: 1
 - Additions: 1
 - Deletions: 0
-- Current size: None
+- Pinned regular blob size (bytes): None
 - Confidence: low
 - Last commit: b37980bad093
 - Lineage: None
@@ -267,4 +268,4 @@ File-level Git-history investigation prompts, not bug predictions or code-qualit
 - Evidence commits:
   - commit=b37980bad093 timestamp=1772323200 additions=1 deletions=0
 - Row caveats:
-  - path is deleted or not present at HEAD
+  - path is absent at the integration pin

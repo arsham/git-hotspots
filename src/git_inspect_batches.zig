@@ -7,11 +7,13 @@ const Io = std.Io;
 const linux = std.os.linux;
 const Allocator = std.mem.Allocator;
 const git_log = @import("git_log.zig");
+const Investigation = @import("git_investigation.zig").Investigation;
+const git_runner = @import("git_runner.zig");
 
 const batch_commits = 256;
 const min_commits = 1024;
 const max_commits = (git_log.Bounds{}).max_commits;
-const batch_args = git_log.file_log_args ++ [_][]const u8{ "--no-ext-diff", "--no-textconv", "--no-walk=unsorted" };
+const batch_args = git_log.file_log_args ++ [_][]const u8{"--no-walk=unsorted"};
 const max_workers = 4;
 const batch_bytes = 512 * 1024;
 const total_bytes = 4 * 1024 * 1024;
@@ -27,14 +29,15 @@ pub const Collected = struct {
     }
 };
 
-pub fn collect(allocator: Allocator, io: Io, root: []const u8, head: []const u8, head_ts: i64, env: *const std.process.Environ.Map) !?Collected {
+pub fn collect(allocator: Allocator, io: Io, investigation: *const Investigation, head_ts: i64) !?Collected {
     if (builtin.os.tag != .linux) return null;
-    if (!supportedEnvironment(env) or !isObjectId(head)) return null;
+    const head = investigation.head;
+    if (!supportedEnvironment(&investigation.committed_env) or !isObjectId(head)) return null;
     const workers = availableWorkers(io) catch return null;
     if (workers < 2) return null;
     const started = Io.Clock.Timestamp.now(io, .awake);
     const deadline = started.addDuration(.{ .raw = .fromSeconds(8), .clock = .awake });
-    const context: Capture = .{ .allocator = allocator, .io = io, .root = root, .deadline = deadline };
+    const context: Capture = .{ .allocator = allocator, .io = io, .investigation = investigation, .deadline = deadline };
 
     const discovery = (context.probe().discover(head) catch |err| switch (err) {
         // No batch has started; use the already verified serial context.
@@ -75,18 +78,12 @@ pub fn collect(allocator: Allocator, io: Io, root: []const u8, head: []const u8,
         }
     }
     const recheck = context.probe();
-    const final_config = try recheck.one(&.{ "config", "--null", "--list" }, 64 * 1024);
+    const final_config = try recheck.one(&.{ "config", "--null", "--name-only", "--list" }, 64 * 1024);
     defer allocator.free(final_config);
-    if (!std.mem.eql(u8, discovery.config, final_config) or !try recheck.supportedGraph() or !try recheck.supportedAttributes()) return error.InputChanged;
+    if (!std.mem.eql(u8, discovery.config, final_config) or !try recheck.supportedGraph()) return error.InputChanged;
     const final_time = try recheck.one(&.{ "show", "-s", "--format=%ct", head, "--" }, 128);
     defer allocator.free(final_time);
     if (try std.fmt.parseInt(i64, std.mem.trimEnd(u8, final_time, "\n"), 10) != head_ts) return error.InputChanged;
-    const status = try recheck.one(&.{ "status", "--porcelain" }, 4096);
-    defer allocator.free(status);
-    if (status.len != 0) return error.InputChanged;
-    const final_head = try recheck.one(&.{ "rev-parse", "HEAD" }, 128);
-    defer allocator.free(final_head);
-    if (!std.mem.eql(u8, head, std.mem.trimEnd(u8, final_head, "\n"))) return error.InputChanged;
     return collected;
 }
 
@@ -131,17 +128,35 @@ fn isObjectId(value: []const u8) bool {
 }
 
 fn orderedHeaders(output: []const u8, walk: []const u8) bool {
-    if (output.len == 0 or output[output.len - 1] != '\n') return false;
+    var rest = output;
     var remaining = walk;
-    var lines = std.mem.splitScalar(u8, output, '\n');
-    while (lines.next()) |line| {
-        const tab = std.mem.indexOfScalar(u8, line, '\t') orelse continue;
-        if (!isObjectId(line[0..tab]) or std.mem.indexOfScalar(u8, line[tab + 1 ..], '\t') != null) continue;
-        if (remaining.len == 0 or !std.mem.eql(u8, line[0..tab], remaining[0..40])) return false;
-        _ = std.fmt.parseInt(i64, line[tab + 1 ..], 10) catch return false;
-        remaining = remaining[41..];
+    var framing: git_log.Framing = .{};
+    while (std.mem.indexOfScalar(u8, rest, 0)) |nul| {
+        const field = framing.next(rest[0..nul]) catch return false;
+        if (field == .header) {
+            if (remaining.len < 41 or !std.mem.eql(u8, field.header.oid, remaining[0..40])) return false;
+            remaining = remaining[41..];
+        }
+        rest = rest[nul + 1 ..];
     }
-    return remaining.len == 0;
+    return rest.len == 0 and framing.complete() and remaining.len == 0;
+}
+
+test "ordered batch headers must match the walk, never raw path fields" {
+    const a = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+    const b = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+    const first = "\x00" ++ a ++ "\t100\x00";
+    const second = "\x00" ++ b ++ "\t90\x00";
+    const walk = a ++ "\n" ++ b ++ "\n";
+    const paths = "\n1\t0\tliteral\n" ++ b ++ "\t90\x00" ++
+        "0\t0\t\x00" ++ b ++ "\t90\x00" ++ b ++ "\t90\x00";
+    try std.testing.expect(orderedHeaders(first ++ paths ++ second, walk));
+    try std.testing.expect(orderedHeaders(first ++ second ++ "\n1\t0\tfile\x00", walk));
+    try std.testing.expect(!orderedHeaders(first ++ paths, walk));
+    try std.testing.expect(!orderedHeaders(second ++ first, walk));
+    try std.testing.expect(!orderedHeaders(first ++ second ++ second, walk));
+    try std.testing.expect(!orderedHeaders(first ++ second ++ "\n0\t0\t\x00old\x00", walk));
+    try std.testing.expect(!orderedHeaders(first ++ second ++ "\n1\t0\tfile", walk));
 }
 
 fn supportedEnvironment(env: *const std.process.Environ.Map) bool {
@@ -152,6 +167,7 @@ fn supportedEnvironment(env: *const std.process.Environ.Map) bool {
         const allowed = [_][]const u8{
             "GIT_ALLOW_PROTOCOL",  "GIT_OPTIONAL_LOCKS", "GIT_NO_LAZY_FETCH", "GIT_NO_REPLACE_OBJECTS",
             "GIT_CONFIG_NOSYSTEM", "GIT_CONFIG_SYSTEM",  "GIT_CONFIG_GLOBAL", "GIT_CONFIG_COUNT",
+            "GIT_GRAFT_FILE",      "GIT_ATTR_NOSYSTEM",  "GIT_DIR",
         };
         for (allowed) |name| {
             if (std.mem.eql(u8, key, name)) break;
@@ -164,20 +180,19 @@ fn supportedEnvironment(env: *const std.process.Environ.Map) bool {
 }
 
 fn supportedConfig(config: []const u8) bool {
+    // The allowed keys affect neither the pinned diff nor the walk, or are
+    // forced by the command. Do not collect Git config values.
     var entries = std.mem.tokenizeScalar(u8, config, 0);
-    while (entries.next()) |entry| {
-        const sep = std.mem.indexOfScalar(u8, entry, '\n') orelse return false;
-        const key = entry[0..sep];
-        const value = entry[sep + 1 ..];
+    while (entries.next()) |key| {
         const allowed = [_][]const u8{
-            "core.filemode", "core.logallrefupdates", "core.hookspath", "core.quotepath",
-            "gc.auto",       "user.name",             "user.email",     "init.defaultbranch",
+            "core.filemode",                  "core.logallrefupdates",     "core.hookspath",      "core.quotepath",
+            "gc.auto",                        "user.name",                 "user.email",          "init.defaultbranch",
+            "git-hotspots.integrationbranch", "core.fsmonitor",            "core.attributesfile", "core.repositoryformatversion",
+            "core.bare",                      "extensions.worktreeconfig",
         };
         for (allowed) |name| {
             if (std.mem.eql(u8, key, name)) break;
         } else {
-            if (std.mem.eql(u8, key, "core.repositoryformatversion") and std.mem.eql(u8, value, "0")) continue;
-            if (std.mem.eql(u8, key, "core.bare") and std.mem.eql(u8, value, "false")) continue;
             if (std.mem.startsWith(u8, key, "remote.") and (std.mem.endsWith(u8, key, ".url") or std.mem.endsWith(u8, key, ".fetch"))) continue;
             if (std.mem.startsWith(u8, key, "branch.") and (std.mem.endsWith(u8, key, ".remote") or std.mem.endsWith(u8, key, ".merge"))) continue;
             return false;
@@ -189,7 +204,7 @@ fn supportedConfig(config: []const u8) bool {
 const Capture = struct {
     allocator: Allocator,
     io: Io,
-    root: []const u8,
+    investigation: *const Investigation,
     deadline: Io.Clock.Timestamp,
 
     fn probe(self: Capture) Capture {
@@ -200,12 +215,13 @@ const Capture = struct {
     }
 
     fn discover(self: Capture, head: []const u8) !?struct { config: []u8, walk: []u8 } {
-        const config = try self.one(&.{ "config", "--null", "--list" }, 64 * 1024);
+        const config = try self.one(&.{ "config", "--null", "--name-only", "--list" }, 64 * 1024);
         var keep = false;
         defer if (!keep) self.allocator.free(config);
         if (!supportedConfig(config) or !try self.supportedGraph()) return null;
 
-        // Use the commit walk as the size probe before enumerating worktree paths.
+        // The serial and batch commands use the same explicit attribute source
+        // and detached metadata context. The checkout cannot affect eligibility.
         const walk = try self.one(&.{ "log", "--format=%H", "--no-patch", head, "--" }, max_commits * 41);
         defer if (!keep) self.allocator.free(walk);
         if (walk.len < min_commits * 41) return null;
@@ -213,15 +229,12 @@ const Capture = struct {
         for (0..walk.len / 41) |i| {
             if (!isObjectId(walk[i * 41 ..][0..40]) or walk[i * 41 + 40] != '\n') return error.InvalidWalk;
         }
-        if (!try self.supportedAttributes()) return null;
         keep = true;
         return .{ .config = config, .walk = walk };
     }
 
     fn supportedGraph(self: Capture) !bool {
-        var root_dir = try Io.Dir.openDirAbsolute(self.io, self.root, .{});
-        defer root_dir.close(self.io);
-        var git_dir = root_dir.openDir(self.io, ".git", .{ .follow_symlinks = false }) catch return false;
+        var git_dir = try Io.Dir.openDirAbsolute(self.io, self.investigation.repo.common_dir, .{ .follow_symlinks = false });
         defer git_dir.close(self.io);
         for ([_][]const u8{ "shallow", "commondir", "info/grafts", "info/attributes", "objects/info/alternates", "objects/info/http-alternates" }) |path| {
             git_dir.access(self.io, path, .{}) catch |err| switch (err) {
@@ -242,25 +255,6 @@ const Capture = struct {
         const refs = try self.one(&.{ "for-each-ref", "--format=%(refname)", "refs/replace" }, 4096);
         defer self.allocator.free(refs);
         return refs.len == 0;
-    }
-
-    fn supportedAttributes(self: Capture) !bool {
-        // Cheap external attribute checks precede enumeration of the worktree.
-        for ([_][]const u8{ "GIT_ATTR_SYSTEM", "GIT_ATTR_GLOBAL" }) |variable| {
-            const result = try self.one(&.{ "var", variable }, 4096);
-            defer self.allocator.free(result);
-            const path = std.mem.trimEnd(u8, result, "\n");
-            if (path.len == 0) continue;
-            if (!std.fs.path.isAbsolute(path)) return false;
-            Io.Dir.accessAbsolute(self.io, path, .{}) catch |err| switch (err) {
-                error.FileNotFound => continue,
-                else => return false,
-            };
-            return false;
-        }
-        const attrs = try self.one(&.{ "ls-files", "--cached", "--others", "--", ":(glob)**/.gitattributes" }, 4096);
-        defer self.allocator.free(attrs);
-        return attrs.len == 0;
     }
 
     fn one(self: Capture, args: []const []const u8, limit: usize) ![]u8 {
@@ -287,12 +281,15 @@ const Capture = struct {
         }
         var err_count: [max_workers]usize = @splat(0);
         for (commands, 0..) |args, i| {
-            const prefix = [_][]const u8{ "git", "--no-lazy-fetch", "--no-optional-locks", "-c", "core.quotePath=false", "-C", self.root };
+            const prefix = git_runner.read_args ++ Investigation.no_lazy_args ++ [_][]const u8{
+                self.investigation.attr_source, "-c", Investigation.attrs_config, "-C", self.investigation.repo.common_dir,
+            };
             var argv: [prefix.len + batch_args.len + batch_commits + 1][]const u8 = undefined;
             @memcpy(argv[0..prefix.len], &prefix);
             @memcpy(argv[prefix.len..][0..args.len], args);
             children[i] = try std.process.spawn(self.io, .{
                 .argv = argv[0 .. prefix.len + args.len],
+                .environ_map = &self.investigation.committed_env,
                 .stdin = .ignore,
                 .stdout = .pipe,
                 .stderr = .pipe,

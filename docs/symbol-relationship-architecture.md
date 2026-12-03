@@ -29,7 +29,7 @@ it.
 | Layer | Current seam | Meaning | Relation boundary |
 | --- | --- | --- | --- |
 | File hotspot evidence | `src/model.zig` `Result` and Git analysis | File-level Git-history ranking remains the product truth. | Relations may attach to retained file results, but must not change file scores or ranking. |
-| Current symbol evidence | `src/provider.zig` `CurrentSymbolEvidence` | Current working-tree symbol spans from optional providers. | Relations may point at current symbols when the provider can identify an endpoint, but current symbols are not lineage proof. |
+| Current symbol evidence | `src/provider.zig` `CurrentSymbolEvidence` | Current integration-tree symbol spans from optional providers. | Relations may point at current symbols when the provider can identify an endpoint, but current symbols are not lineage proof. |
 | Current-line history | `CurrentLineHistoryEvidence` | Local blame-style evidence for current symbol line ranges. | Relations may reuse caveats and freshness, but must not infer authorship, ownership, or productivity. |
 | Historical symbol evidence | `src/historical_symbol_attribution.zig` `AggregateRecord` | Caveated hunk-to-symbol attribution over local Git blobs. | Current public relations do not emit historical endpoints; future relation providers may point at historical observations only with explicit caveats. |
 
@@ -111,9 +111,10 @@ reports, parser diagnostics, source snippets, or commit messages.
 
 ### Current, historical, and report-level endpoints
 
-A current symbol endpoint means the provider saw a symbol in the current
-working-tree or `HEAD` input. It does not prove that earlier revisions contained
-the same logical symbol.
+A current symbol endpoint means the provider saw a symbol in a bounded regular
+blob at the integration pin. Current relation provider reports and records carry
+the same commit, blob and path identity. This does not prove that earlier
+revisions contained the same logical symbol.
 
 A historical symbol endpoint means the provider saw a revision-local symbol
 observation or a historical aggregate. It may reference deleted or

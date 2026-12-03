@@ -6,9 +6,9 @@ pub fn render(writer: anytype, evidence: model.DefinitionAt, markdown: bool) !vo
     if (markdown) try writer.writeAll("## Definition at position\n\n") else try writer.writeAll("\nDefinition at position\n");
     try writer.writeAll("- Path: ");
     try renderPath(writer, evidence.path, markdown);
-    try writer.print("\n- Position: {d}:{d}\n- Coordinates: {s}\n- Basis: {s}\n- Snapshot SHA-256: {s}\n", .{
-        evidence.position.line,                                            evidence.position.column, evidence.coordinates, evidence.basis,
-        if (evidence.snapshot_sha256) |hash| hash[0..] else "unavailable",
+    try writer.print("\n- Position: {d}:{d}\n- Coordinates: {s}\n- Basis: {s}\n- Commit: {s}\n- Blob: {s}\n- Snapshot SHA-256: {s}\n", .{
+        evidence.position.line,                evidence.position.column,                                          evidence.coordinates, evidence.basis, evidence.commit_id,
+        evidence.blob_id orelse "unavailable", if (evidence.snapshot_sha256) |hash| hash[0..] else "unavailable",
     });
     const quote = if (markdown) "`" else "";
     try writer.print("- Syntax ({s}): {s}{s}{s}\n- Occurrence:", .{ evidence.syntax.source, quote, @tagName(evidence.syntax.status), quote });

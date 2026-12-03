@@ -21,14 +21,45 @@ analytics, or objective code-quality scores.
 .PP
 Runtime defaults are local-first. The CLI reads local Git history and never
 fetches, pushes, uploads source, contacts remotes, or emits telemetry.
+.SH INTEGRATION BRANCH
+The committed history for every investigation comes from the sole local
+.B main
+or
+.B master
+branch, or the literal local branch named in the shared repository config:
+.PP
+.B git config --local git-hotspots.integrationBranch trunk
+.PP
+If neither or both default branches exist, set the branch explicitly. It need
+not be checked out. Per-worktree config, includes, global settings and
+environment overrides are not used to select it. The command resolves one full
+commit pin per invocation, denies Git transport, and never checks out a branch
+or creates a worktree. Repository redirects in the caller's Git environment do
+not override the named worktree. Committed scans use shared Git config, not per-worktree settings or
+conditional includes based on the checkout branch. They use a private,
+temporary metadata directory outside the input repository, not a worktree or
+cache. Committed scans require Git with
+.B --attr-source
+support. Project settings, legacy module mappings, file sizes and current
+providers all use the pinned tree. Caller files, the index and status are not
+evidence. An investigation stops if it cannot verify registered worktree
+locations, if a registered worktree is inside Git metadata, or if effective Git
+policy comes from a checkout. Legitimate Git metadata and external operator
+files are allowed. An effective policy file can use one symbolic link to an
+external directory if the link, its target path, and the remaining path stay
+outside registered worktrees and Git metadata. Otherwise use a direct path.
 .SH SETTINGS
 Sources are applied in order: built-in defaults, user settings, project
 settings, environment, and CLI. Later sources replace earlier values. Every
 loaded source is validated, even when shadowed. Missing files are normal.
 The user file is git-hotspots/config.json under an absolute XDG_CONFIG_HOME,
 or under HOME/.config when XDG_CONFIG_HOME is unset, empty or relative and
-HOME is absolute. The project file is .config/git-hotspots.json at the target
-worktree root. Files are never created or rewritten by the command.
+HOME is absolute. Keep user settings outside registered worktrees and Git
+metadata, using direct paths or one verified external directory link.
+Commit the project file, .config/git-hotspots.json, at the root of
+the integration branch.
+The project file must be a locally available regular blob no larger than
+1 MiB. Files are never created or rewritten by the command.
 .PP
 The v1 settings are limit (positive integer, default 10), exclude-prefix
 (array of literal prefixes, default []), modules (project only), and $schema
@@ -58,7 +89,13 @@ before this display limit.
 Report format. The default is table.
 .TP
 .BI --since " REV"
-Analyse commits after REV through HEAD.
+Analyse commits after REV through the integration pin.
+.B HEAD~1
+means the pin's first parent, not caller HEAD. Use the selected branch, a
+local tag or an unambiguous commit ID, with optional parent operators.
+A two-dot range must end at the integration pin. Other local branches are
+rejected even when they point to ancestors. Reflogs, remote-tracking refs,
+symmetric ranges and non-ancestor or unprovable boundaries are rejected.
 .TP
 .B --modules
 Rank saved modules by distinct observed commits, then by name.
@@ -71,9 +108,11 @@ The project settings file may contain a
 .B modules
 mapping. If absent, module modes read the legacy root
 .B .git-hotspots.json
-instead; a present project mapping replaces it, including an empty object.
-If neither mapping exists, the diagnostic suggests adding modules to the
-project file. The mapping assigns names to non-empty lists of repo-relative
+at the same pin; a present project mapping replaces it, including an empty
+object. Commit either mapping on the integration branch. Selected invalid,
+unavailable or non-regular settings fail rather than falling back to the
+checkout. If neither mapping exists, the diagnostic suggests committing
+modules in the project file. The mapping assigns names to non-empty lists of repo-relative
 directories, for example {"Core":["src","lib"]}. Duplicate and nested directory assignments
 are invalid. Project mappings are validated even for ordinary file reports.
 Unmapped activity is reported separately.
@@ -83,15 +122,17 @@ Markdown. Do not combine them with each other, inspect or symbol flags.
 Git rename removals are attributed to the source and additions to the
 destination. Use an available inspect path with
 .B --inspect
-and the same scope and range to see the file's whole observed history, not
-just its contribution. An absent link is not a missing contribution.
+and the same pin, scope and range to see the file's whole observed history,
+not just its contribution. Each invocation resolves the integration branch
+again. An absent link is not a missing contribution.
 .IP
 The module JSON fields
 .B rows[].name
 and
 .B rows[].inspect_path
 identify the next drill-down; a null inspect path is not actionable. Check
-history limitations before drawing conclusions. Empty results exit 0,
+history limitations and compare branch and pin across invocations before
+drawing conclusions. Empty results exit 0,
 settings or local evidence failures exit 1, and CLI misuse exits 2.
 .TP
 .BI --scope " all|project"
@@ -134,10 +175,10 @@ With
 select a position inside the direct-call name in the matched Python file.
 Use one-based lines and UTF-8 byte columns, not display columns.
 The report adds the occurrence and same-spelling def/class name ranges from
-one current snapshot. Ends are exclusive. Syntax candidates are not resolved
-bindings, and no external language tooling runs by default.
-Snapshot reads require safe Linux file pinning; otherwise the snapshot
-is unavailable and Git inspection still runs.
+one regular blob up to 128 KiB at the integration pin. Ends are exclusive.
+Syntax candidates are not resolved bindings, and no external language tooling
+runs by default. The report gives the commit, blob and SHA-256 of the bytes
+when available. There is no fallback to checkout bytes.
 .TP
 .B --local-lsp
 With
@@ -150,7 +191,7 @@ Markdown section distinguishes missing, failed, empty, multiple and disagreeing
 evidence. Syntax and Git evidence remain separate and usable on failure.
 .TP
 .B --symbols
-Add opt-in current working-tree Tree-sitter symbol evidence for Zig, Go,
+Add opt-in current integration-tree Tree-sitter symbol evidence for Zig, Go,
 Python, JavaScript, Lua, Rust, TypeScript, or TSX files among retained ranked
 hotspots. With
 .B --inspect PATH,
@@ -160,20 +201,23 @@ rank, lineage, confidence, co-change evidence, or file-level evidence.
 .B --symbol-line-history
 With
 .B --symbols,
-add opt-in current-line Git evidence for current supported symbol line ranges at
-HEAD. This is not true symbol history, lineage, scoring, or ownership.
+run Git blame at the integration pin on the same regular blob used for
+symbol ranges. This is not limited by --since and is not true symbol
+history, lineage, scoring, or ownership.
 .TP
 .B --historical-symbols
 With
 .B --symbols,
 add bounded true historical hunk attribution for retained ranked-file
-candidates. This is not semantic symbol lineage, reference/use analysis,
+candidates using regular pre- and post-image blobs in the selected range.
+This is not semantic symbol lineage, reference/use analysis,
 ownership, bug prediction, scoring replacement, or a ranking input.
 .TP
 .B --symbol-relationships
 With
 .B --symbols,
-add bounded local relationship evidence for retained ranked-file candidates.
+add bounded syntax relationship evidence from pinned blobs for retained
+ranked-file candidates.
 This is caveated provider evidence, not call-graph truth, dependency proof,
 ownership, developer metrics, bug prediction, scoring replacement, or a ranking
 input.
@@ -238,6 +282,11 @@ Use the static scoring explanation:
 git-hotspots --explain
 .EE
 .SH REPORT SEMANTICS
+In JSON, analysis.history (file and inspect) and history (modules) give
+integration_branch and the full commit ID in head. The range is the resolved
+lower..upper IDs or null if no lower bound was selected. Human reports give
+the branch and pin.
+.PP
 The score combines frequency, churn, recency, and co-change evidence. Confidence
 summarises available evidence and caveats. Co-change means files changed in the
 same commits; it is not dependency analysis.
@@ -248,12 +297,29 @@ or function lineage, semantic ownership, bug prediction, quality scoring, or
 developer ranking.
 .PP
 Reports may include caveats for shallow history, partial or promisor history,
-dirty worktrees, binary or non-text churn, large commits, rename lineage,
-scope-partial lineage, and paths deleted or missing at HEAD.
+binary or non-text churn, large commits, rename lineage and scope-partial
+lineage.
+.PP
+File ranking and inspect JSON now use schema version "2". The old v1
+analysis.history.dirty_worktree boolean is always null in v2: status was not
+checked, not reported clean. current_size now gives the pinned regular blob
+size in bytes, not caller worktree size. It is null for absent, unavailable or
+non-regular entries; see row caveats. When requested, definition_at adds a
+commit_id string and a nullable blob_id string; snapshot_sha256 identifies the
+pinned bytes. Names and path-bearing fields that cannot be represented as
+UTF-8 strings are encoded as arrays of byte values, as with module row names.
+Module list and detail JSON keep schema version "1" and do not report worktree
+status.
 .SH PRIVACY AND LOCAL-FIRST CAVEATS
-Runtime defaults are local-first. The CLI does not fetch more history, contact
-remotes, upload source, emit telemetry, or rely on runtime AI judgement for
-hotspot truth.
+Runtime defaults are local-first. Git transport is denied. Older Git may start
+a prohibited lazy-fetch child but cannot retrieve objects through it. The CLI
+does not contact remotes, upload source, emit telemetry, or rely on runtime AI
+judgement for hotspot truth.
+.PP
+The temporary metadata directory needs a writable TMPDIR with trusted ancestry
+outside all registered worktrees and Git metadata (default /tmp). The command removes its
+own temporary files on normal completion or failure; a crash may leave the
+private directory behind. Help, version and explain do not use it.
 .PP
 Public report output uses repo-relative paths and avoids author identities,
 absolute local paths, remotes, raw source snippets, and commit messages. Shallow
@@ -448,7 +514,7 @@ to
 from provider
 .B tree-sitter-go-relations
 with input
-.B working-tree:src/example.go,
+.B commit:<commit-id>:blob:<blob-id>:path:src/example.go,
 freshness
 .B fresh,
 failure
@@ -480,9 +546,9 @@ kind or evidence basis differs.
 Use file hotspots first to choose a small inspection set from local Git-history
 frequency, churn, recency, and co-change evidence. Add
 .B --symbols
-for the current working-tree structure, add
+for the current integration-tree structure, add
 .B --symbol-line-history
-for Git context on current HEAD line ranges, add
+for Git context on line ranges at the integration pin, add
 .B --historical-symbols
 for revision-local hunk attribution, and add
 .B --symbol-relationships

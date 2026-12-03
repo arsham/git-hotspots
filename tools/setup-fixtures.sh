@@ -1096,8 +1096,9 @@ git clone -q "$FIX/basic" "$FIX/medium"
 printf 'local dirty note\n' >> "$FIX/medium/docs/guide.md"
 git clone -q "$FIX/basic" "$FIX/partial"
 git -C "$FIX/partial" config remote.origin.promisor true
-git clone -q "$FIX/basic" "$FIX/detached"
-git -C "$FIX/detached" checkout -q --detach HEAD~1
+git clone -q --no-hardlinks "$FIX/basic" "$FIX/detached"
+# Keep main at the integration pin while the caller HEAD is older.
+git -C "$FIX/detached" checkout -q --detach main~1
 git -C "$FIX/basic" worktree add -q "$FIX/linked" HEAD
 git clone -q --depth 1 "file://$FIX/symbol-line-history" "$FIX/symbol-line-history-shallow"
 git clone -q "$FIX/symbol-line-history" "$FIX/symbol-line-history-partial"

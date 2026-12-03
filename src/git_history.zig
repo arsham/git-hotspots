@@ -1,5 +1,5 @@
 const std = @import("std");
-const builtin = @import("builtin");
+const Entry = @import("pinned_tree.zig").Entry;
 const model = @import("model.zig");
 const scoring = @import("scoring.zig");
 
@@ -143,7 +143,7 @@ pub fn finishCommit(allocator: std.mem.Allocator, map: *std.StringHashMap(FileAg
     }
 }
 
-pub fn appendResult(allocator: std.mem.Allocator, io: std.Io, out: *std.array_list.Managed(model.Result), repo_root: []const u8, agg: FileAgg, head_ts: i64) !void {
+pub fn appendResult(allocator: std.mem.Allocator, out: *std.array_list.Managed(model.Result), agg: FileAgg, head_ts: i64, current: ?Entry) !void {
     var row_caveats = std.array_list.Managed([]const u8).init(allocator);
     errdefer {
         for (row_caveats.items) |c| allocator.free(c);
@@ -152,10 +152,17 @@ pub fn appendResult(allocator: std.mem.Allocator, io: std.Io, out: *std.array_li
     if (agg.binary_count > 0) try addCaveat(allocator, &row_caveats, "binary or non-text churn unavailable for some changes");
     if (agg.large_commit) try addCaveat(allocator, &row_caveats, "changed in a large commit; evidence may include generated or vendor-like churn");
 
-    const full = try std.fs.path.join(allocator, &.{ repo_root, agg.path });
-    defer allocator.free(full);
-    const size = try currentSize(allocator, io, full);
-    if (size == null) try addCaveat(allocator, &row_caveats, "path is deleted or not present at HEAD");
+    const confidence = scoring.confidence(agg.change_count, row_caveats.items.len);
+    const size = if (current) |entry| if (entry.kind == .regular) entry.size else null else null;
+    if (size == null) {
+        const caveat = if (current) |entry| switch (entry.kind) {
+            .regular => "regular blob size is unavailable at the integration pin",
+            .symlink => "path is a symlink at the integration pin; no regular blob size",
+            .gitlink => "path is a gitlink at the integration pin; no regular blob size",
+            .directory => "path is a directory at the integration pin; no regular blob size",
+        } else "path is absent at the integration pin";
+        try addCaveat(allocator, &row_caveats, caveat);
+    }
 
     var cc_list = std.array_list.Managed(model.CoChange).init(allocator);
     errdefer {
@@ -197,30 +204,10 @@ pub fn appendResult(allocator: std.mem.Allocator, io: std.Io, out: *std.array_li
         .last_changed_commit = try allocator.dupe(u8, agg.last_commit),
         .current_size = size,
         .cochanges = try cc_list.toOwnedSlice(),
-        .confidence = scoring.confidence(agg.change_count, row_caveats.items.len),
+        .confidence = confidence,
         .caveats = try row_caveats.toOwnedSlice(),
         .evidence = try evs.toOwnedSlice(),
     });
-}
-
-fn currentSize(allocator: std.mem.Allocator, io: std.Io, full_path: []const u8) !?u64 {
-    // Preserve the original read-access check, including for symlink targets.
-    // A metadata probe must not wait for a working-tree FIFO to get a writer.
-    const file: std.Io.File = switch (builtin.os.tag) {
-        .linux, .macos, .freebsd => blk: {
-            const name = try allocator.dupeSentinel(u8, full_path, 0);
-            defer allocator.free(name);
-            var flags: std.c.O = .{ .NONBLOCK = true, .NOCTTY = true, .CLOEXEC = true };
-            if (@hasField(std.c.O, "LARGEFILE")) flags.LARGEFILE = true;
-            const fd = std.c.open(name, flags);
-            if (fd < 0) return null;
-            break :blk .{ .handle = fd, .flags = .{ .nonblocking = true } };
-        },
-        else => std.Io.Dir.openFileAbsolute(io, full_path, .{}) catch return null,
-    };
-    defer file.close(io);
-    const stat = try file.stat(io);
-    return if (stat.kind == .named_pipe) null else stat.size;
 }
 
 fn cochangeLessThan(_: void, a: model.CoChange, b: model.CoChange) bool {

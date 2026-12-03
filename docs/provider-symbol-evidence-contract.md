@@ -51,7 +51,8 @@ implemented, but the envelope should contain at least:
 - provider kind, for example `symbol`, `dependency`, `test`, or `coverage`;
 - provider version and contract version;
 - provider configuration fingerprint when configuration affects output;
-- analysed repository `HEAD` or input digest;
+- analysed integration commit and blob for current Git inputs, or the
+  historical revision and its blob for revision-local attribution;
 - freshness state;
 - confidence level;
 - failure state;
@@ -71,6 +72,18 @@ Local-only provenance means the envelope records what local input the provider
 analysed and which local provider produced the evidence. It should be enough to
 explain the evidence source without exposing private machine state or implying
 that a remote service validated the result.
+
+Current symbol and relation providers read only bounded regular blobs from the
+same integration tree that supplied file metadata. Symbol provider reports,
+relation provider reports and their emitted relation records identify a regular
+entry as `commit:<commit-id>:blob:<blob-id>:path:<repo-relative-path>`. There is
+no `blob` component when no regular entry was selected. An ID identifies the
+selected input even when its bytes are unavailable or parsing fails. Current
+line ranges and optional explicit-revision blame use the same pinned bytes.
+Historical attribution instead identifies bounded pre- and post-images by
+their own revisions. Python definition comparison shares one snapshot between
+syntax and optional Pyright, with explicit commit, blob and SHA-256; backend
+availability and resolution are not Git facts.
 
 Caveats are required when provider evidence is incomplete, ambiguous, stale,
 generated from excluded paths, or affected by unsupported language constructs.
@@ -96,7 +109,8 @@ Provider failures should degrade reports, not fail the core file-level analysis.
 Future states may include:
 
 - `ok`: provider completed normally;
-- `unavailable`: provider dependency is not installed or not configured;
+- `unavailable`: backend unavailable, or no admissible bounded regular blob
+  could be read for current evidence;
 - `unsupported`: provider does not support the file or language;
 - `failed`: provider attempted analysis and errored;
 - `timed_out`: provider exceeded a bounded runtime budget;
@@ -136,8 +150,8 @@ Minimum future symbol fields should include:
 - caveats;
 - optional rank or ordering inside the file result.
 
-A first tree-sitter spike should limit itself to current working-tree symbol
-spans for one language. Historical symbol lineage, symbol renames, function
+The initial Tree-sitter spike was scoped to current symbol spans for one
+language. The current product instead uses pinned sources as described above. Historical symbol lineage, symbol renames, function
 moves, dependency propagation, and multi-language support should remain separate
 features. The internal seam deliberately exposes current-range evidence only and
 has no source snippet, author, ownership, lineage, dependency-propagation, or
@@ -172,11 +186,11 @@ Before a future provider implementation ships, its feature should prove:
 
 ## Future tree-sitter spike boundary
 
-The next tree-sitter feature should be a spike, not a general provider
-framework. A safe first slice would:
+For historical context, the original spike proposal was not a general
+provider framework. It proposed these limits:
 
 - support one language, preferably Zig;
-- parse current working-tree files only;
+- parse current files only; the current contract above defines their basis;
 - attach current symbol spans to existing file hotspot results;
 - expose confidence and caveats;
 - avoid historical symbol tracking;

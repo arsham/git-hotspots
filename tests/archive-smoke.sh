@@ -26,6 +26,14 @@ install -m755 "$release/git-hotspots" "$work/bin/git-hotspots"
 (cd "$work" && "$work/bin/git-hotspots" --help) > "$work/help"
 grep -Fq -- '--version' "$work/help"
 grep -Fq -- '--repo' "$work/help"
+grep -Fq -- 'git config --local git-hotspots.integrationBranch trunk' "$work/help"
+sh "$root/tests/fixtures/module-repo.sh" "$work/repo"
+git -C "$work/repo" branch archive-integration main~1
+git -C "$work/repo" config --local git-hotspots.integrationBranch archive-integration
+pin=$(git -C "$work/repo" rev-parse refs/heads/archive-integration)
+"$work/bin/git-hotspots" --repo "$work/repo" --since HEAD~1 --limit 1 > "$work/report"
+grep -Fq -- "integration branch: \"archive-integration\"; pin $pin" "$work/report"
+grep -Fq -- 'commits=1 ' "$work/report"
 if [ "${3:-}" = '--qemu-x86_64' ]; then
   [ "$arch" = x86_64 ]
   if ! command -v qemu-x86_64 >/dev/null; then
@@ -41,6 +49,7 @@ if [ "${3:-}" = '--qemu-x86_64' ]; then
   echo 'archive-smoke: Nehalem packaged --help'
   (cd "$work" && qemu-x86_64 -cpu Nehalem "$release/git-hotspots" --help) > "$work/qemu-help"
   grep -Fq -- '--repo' "$work/qemu-help"
+  cmp "$work/help" "$work/qemu-help"
   echo 'archive-smoke: Nehalem CPU startup passed'
 fi
 for file in LICENSE THIRD_PARTY_NOTICES.md man/git-hotspots.1; do

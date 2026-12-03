@@ -1,12 +1,12 @@
 const std = @import("std");
 const model = @import("model.zig");
 const scoring = @import("scoring.zig");
-const git_runner = @import("git_runner.zig");
-const git_line_history = @import("git_line_history.zig");
+const Investigation = @import("git_investigation.zig").Investigation;
 const git_path = @import("git_path.zig");
 const git_history = @import("git_history.zig");
 const git_log = @import("git_log.zig");
 const git_inspect_batches = @import("git_inspect_batches.zig");
+const Tree = @import("pinned_tree.zig").Tree;
 
 pub const AnalyzeError = anyerror;
 
@@ -23,24 +23,12 @@ fn freeResult(allocator: std.mem.Allocator, r: *model.Result) void {
     allocator.free(r.evidence);
 }
 
-pub fn attachCurrentLineHistory(allocator: std.mem.Allocator, io: std.Io, analysis: *model.Analysis) !void {
-    return git_line_history.attachCurrentLineHistory(allocator, io, analysis);
-}
-
-fn trimNewline(s: []u8) []const u8 {
-    return std.mem.trim(u8, s, "\r\n ");
-}
-
-fn dupTrim(allocator: std.mem.Allocator, s: []u8) ![]u8 {
-    return allocator.dupe(u8, std.mem.trim(u8, s, "\r\n "));
-}
-
 fn isTrueText(text: []const u8) bool {
     return std.mem.eql(u8, std.mem.trim(u8, text, "\r\n "), "true");
 }
 
-pub fn isPartialClone(allocator: std.mem.Allocator, io: std.Io, repo_path: []const u8) !bool {
-    const result = try git_runner.runGit(allocator, io, repo_path, &.{ "config", "--get-regexp", "^remote\\..*\\.promisor$" });
+pub fn isPartialClone(allocator: std.mem.Allocator, io: std.Io, investigation: *const Investigation) !bool {
+    const result = try investigation.committed().run(allocator, io, &.{ "config", "--get-regexp", "^remote\\..*\\.promisor$" });
     defer allocator.free(result.stdout);
     defer allocator.free(result.stderr);
     switch (result.term) {
@@ -76,144 +64,44 @@ fn writeTimedProgress(progress: ?*std.Io.Writer, phase: []const u8, started: std
     }
 }
 
-pub fn analyze(allocator: std.mem.Allocator, io: std.Io, cfg: model.Config, progress: ?*std.Io.Writer, env: ?*const std.process.Environ.Map) AnalyzeError!model.Analysis {
-    return analyzeFiles(allocator, io, cfg, progress, null, env);
+pub fn analyze(allocator: std.mem.Allocator, io: std.Io, cfg: model.Config, investigation: *const Investigation, tree: *const Tree, progress: ?*std.Io.Writer) AnalyzeError!model.Analysis {
+    return analyzeFiles(allocator, io, cfg, investigation, tree, progress, false);
 }
 
-pub fn analyzeForInspectLinks(allocator: std.mem.Allocator, io: std.Io, cfg: model.Config, head: []const u8) AnalyzeError!model.Analysis {
-    return analyzeFiles(allocator, io, cfg, null, head, null);
+pub fn analyzeForInspectLinks(allocator: std.mem.Allocator, io: std.Io, cfg: model.Config, investigation: *const Investigation, tree: *const Tree) AnalyzeError!model.Analysis {
+    return analyzeFiles(allocator, io, cfg, investigation, tree, null, true);
 }
 
-fn analyzeFiles(allocator: std.mem.Allocator, io: std.Io, cfg: model.Config, progress: ?*std.Io.Writer, replay_head: ?[]const u8, batch_env: ?*const std.process.Environ.Map) AnalyzeError!model.Analysis {
-    const ordinary_inspect = replay_head == null and cfg.isOrdinaryInspect();
-    const context = if (ordinary_inspect) cfg.resolved_inspect else null;
-    const repo_path = if (context) |bound| bound.command_dir else cfg.repo_path;
-    if (context) |bound| try bound.verify(allocator, io);
+fn analyzeFiles(allocator: std.mem.Allocator, io: std.Io, cfg: model.Config, investigation: *const Investigation, tree: *const Tree, progress: ?*std.Io.Writer, replay: bool) AnalyzeError!model.Analysis {
+    const ordinary_inspect = !replay and cfg.isOrdinaryInspect();
+    const context = investigation.repo;
+    const committed = investigation.committed();
+    try context.verify(allocator, io);
     var phase_started = std.Io.Clock.Timestamp.now(io, .awake);
-    try writeProgress(progress, "checking repository");
 
-    const resolved_root = if (context) |bound| bound.root else cfg.resolved_root;
-    const repo_root = if (resolved_root) |root| try allocator.dupe(u8, root) else root: {
-        const bare_out = git_runner.runGitOk(allocator, io, cfg.repo_path, &.{ "rev-parse", "--is-bare-repository" }) catch return error.NotGitRepository;
-        defer allocator.free(bare_out);
-        if (isTrueText(bare_out)) return error.BareRepository;
+    const head = investigation.head;
+    const head_ts_out = try committed.ok(allocator, io, &.{ "show", "-s", "--no-show-signature", "--format=%ct", head, "--" });
+    defer allocator.free(head_ts_out);
+    const head_ts = try std.fmt.parseInt(i64, std.mem.trimEnd(u8, head_ts_out, "\n"), 10);
 
-        const inside_out = git_runner.runGitOk(allocator, io, cfg.repo_path, &.{ "rev-parse", "--is-inside-work-tree" }) catch return error.NotGitRepository;
-        defer allocator.free(inside_out);
-        if (!isTrueText(inside_out)) return error.NotGitRepository;
-
-        const root_out = try git_runner.runGitOk(allocator, io, cfg.repo_path, &.{ "rev-parse", "--show-toplevel" });
-        defer allocator.free(root_out);
-        break :root try dupTrim(allocator, root_out);
-    };
-    errdefer allocator.free(repo_root);
-
-    var local_inspect = ordinary_inspect;
-    const head = head_block: {
-        if (local_inspect) {
-            const probe = try git_runner.runGit(allocator, io, repo_path, &.{ "--no-lazy-fetch", "rev-parse", "HEAD" });
-            defer allocator.free(probe.stdout);
-            defer allocator.free(probe.stderr);
-            if (probe.term.success()) break :head_block try dupTrim(allocator, probe.stdout);
-            // An older Git cannot run the candidate. Leave its complete
-            // repositories on the serial path rather than requiring an upgrade.
-            if (probe.term != .exited or probe.term.exited != 129 or std.mem.indexOf(u8, probe.stderr, "--no-lazy-fetch") == null)
-                return error.EmptyRepository;
-            // A serial retry of a failed candidate must retain the explicit
-            // no-fetch guard even if the Git executable changes mid-run.
-            if (batch_env == null) return error.GitFailed;
-            local_inspect = false;
-        }
-        const head_out = git_runner.runGitOk(allocator, io, repo_path, &.{ "rev-parse", "HEAD" }) catch return error.EmptyRepository;
-        defer allocator.free(head_out);
-        break :head_block try dupTrim(allocator, head_out);
-    };
-    errdefer allocator.free(head);
-
-    const is_partial = isPartialClone(allocator, io, repo_path) catch false;
-    var legacy_env: ?std.process.Environ.Map = null;
-    defer if (legacy_env) |*env| env.deinit();
-    if (ordinary_inspect and !local_inspect) {
-        // Do not rely on observations of mutable promisor configuration. The
-        // compatibility subprocesses cannot use any Git transport, even if a
-        // remote becomes a promisor between repository checks and the scan.
-        legacy_env = try (batch_env orelse return error.GitFailed).clone(allocator);
-        try legacy_env.?.put("GIT_ALLOW_PROTOCOL", "");
-        try legacy_env.?.put("GIT_NO_LAZY_FETCH", "1");
-    }
-    const child_env = if (legacy_env) |*env| env else null;
-
-    const head_ts_args: []const []const u8 = if (replay_head) |pin|
-        &.{ "--no-lazy-fetch", "show", "-s", "--format=%ct", pin }
-    else if (local_inspect)
-        &.{ "--no-lazy-fetch", "show", "-s", "--format=%ct", head, "--" }
-    else if (ordinary_inspect)
-        &.{ "show", "-s", "--format=%ct", head, "--" }
-    else
-        &.{ "show", "-s", "--format=%ct", "HEAD" };
-    const head_ts_out = try git_runner.runGitOkWithEnv(allocator, io, repo_path, head_ts_args, child_env);
-    const head_ts = try std.fmt.parseInt(i64, trimNewline(head_ts_out), 10);
-    allocator.free(head_ts_out);
-
-    const shallow_out = git_runner.runGitOk(allocator, io, repo_path, &.{ "rev-parse", "--is-shallow-repository" }) catch try allocator.dupe(u8, "false");
+    const is_partial = try isPartialClone(allocator, io, investigation);
+    const shallow_out = try committed.ok(allocator, io, &.{ "rev-parse", "--is-shallow-repository" });
+    defer allocator.free(shallow_out);
     const is_shallow = isTrueText(shallow_out);
-    allocator.free(shallow_out);
-
-    const dirty = if (replay_head == null) blk: {
-        const status_args: []const []const u8 = if (local_inspect)
-            &.{ "--no-lazy-fetch", "--no-optional-locks", "status", "--porcelain" }
-        else
-            &.{ "status", "--porcelain" };
-        const dirty_out = try git_runner.runGitOkWithEnv(allocator, io, repo_path, status_args, child_env);
-        defer allocator.free(dirty_out);
-        break :blk std.mem.trim(u8, dirty_out, "\r\n ").len != 0;
-    } else false;
-
-    var range_owned: ?[]u8 = null;
-    var log_args = std.array_list.Managed([]const u8).init(allocator);
-    defer log_args.deinit();
-    try log_args.appendSlice(&git_log.file_log_args);
-    if (replay_head != null) try log_args.appendSlice(&.{ "--no-ext-diff", "--no-textconv", "--no-color", "--diff-merges=off" });
-    if (cfg.since) |since| {
-        const check = git_runner.runGit(allocator, io, cfg.repo_path, &.{ "rev-parse", "--verify", since }) catch return error.InvalidSince;
-        defer allocator.free(check.stdout);
-        defer allocator.free(check.stderr);
-        switch (check.term) {
-            .exited => |code| if (code != 0) return error.InvalidSince,
-            else => return error.InvalidSince,
-        }
-        range_owned = try std.fmt.allocPrint(allocator, "{s}..{s}", .{ since, replay_head orelse "HEAD" });
-        try log_args.append(range_owned.?);
-    } else if (replay_head) |pin| {
-        try log_args.append(pin);
-    } else if (ordinary_inspect) {
-        try log_args.appendSlice(&.{ head, "--" });
-    }
-    errdefer if (range_owned) |r| allocator.free(r);
 
     try writeTimedProgress(progress, "repository-check", phase_started, io);
-
     phase_started = std.Io.Clock.Timestamp.now(io, .awake);
     try writeProgress(progress, "reading Git history");
 
     var collected: ?git_inspect_batches.Collected = null;
     defer if (collected) |*value| value.deinit(allocator);
-    if (context != null and context.?.isPlainCheckout() and local_inspect and !is_shallow and !is_partial and !dirty) {
-        if (batch_env) |env| {
-            // A late failure or changed input must not reuse even the metadata
-            // from this attempt. Nothing has been passed to the parser yet.
-            collected = git_inspect_batches.collect(allocator, io, repo_root, head, head_ts, env) catch |err| switch (err) {
-                error.Canceled => return err,
-                else => {
-                    // The successful return of the serial retry transfers a
-                    // different root and HEAD; free those of this attempt.
-                    const retry = try analyzeFiles(allocator, io, cfg, progress, null, null);
-                    allocator.free(repo_root);
-                    allocator.free(head);
-                    return retry;
-                },
-            };
-        }
+    if (ordinary_inspect and investigation.no_lazy_flag and !is_shallow and !is_partial) {
+        collected = git_inspect_batches.collect(allocator, io, investigation, head_ts) catch |err| switch (err) {
+            error.Canceled, error.OutOfMemory => return err,
+            // Discard all tentative bytes, not the invocation's selected pin.
+            else => null,
+        };
+        try context.verify(allocator, io);
     }
 
     var map = std.StringHashMap(git_history.FileAgg).init(allocator);
@@ -260,7 +148,8 @@ fn analyzeFiles(allocator: std.mem.Allocator, io: std.Io, cfg: model.Config, pro
         value.deinit(allocator);
         collected = null;
     } else {
-        try git_log.streamGitLog(allocator, io, repo_path, log_args.items, &parser, replay_head != null or local_inspect, child_env);
+        const log_args = git_log.file_log_args ++ [_][]const u8{ investigation.revision(), "--" };
+        try git_log.streamGitLog(allocator, io, investigation, &log_args, &parser);
     }
     commit_count = parser.commit_count;
 
@@ -275,7 +164,6 @@ fn analyzeFiles(allocator: std.mem.Allocator, io: std.Io, cfg: model.Config, pro
     }
     if (is_shallow) try git_history.addCaveat(allocator, &caveats, "history is shallow; auto_fetch is false");
     if (is_partial) try git_history.addCaveat(allocator, &caveats, "history may be partial/promisor; auto_fetch is false");
-    if (dirty) try git_history.addCaveat(allocator, &caveats, "dirty worktree detected; ranking uses committed history only");
     if (parser.rename_detected) try git_history.addCaveat(allocator, &caveats, "Git rename lineage is conservative: local --find-renames=40% file edges only; copies, splits, merges, and symbol moves are not tracked");
     if (parser.partial_lineage) try git_history.addCaveat(allocator, &caveats, "some observed rename edges were outside active scope filters; lineage may be partial");
     if (parser.commit_bound_exceeded) try git_history.addCaveat(allocator, &caveats, "Git commit history bound exceeded; older commits skipped; use --since or scope filters to narrow local evidence");
@@ -291,10 +179,13 @@ fn analyzeFiles(allocator: std.mem.Allocator, io: std.Io, cfg: model.Config, pro
     }
 
     var it2 = map.iterator();
-    while (it2.next()) |entry| try git_history.appendResult(allocator, io, &results, repo_root, entry.value_ptr.*, head_ts);
+    while (it2.next()) |entry| {
+        const agg = entry.value_ptr.*;
+        try git_history.appendResult(allocator, &results, agg, head_ts, tree.lookup(agg.path));
+    }
     std.mem.sort(model.Result, results.items, {}, scoring.lessThan);
 
-    if (context) |bound| try bound.verify(allocator, io);
+    try context.verify(allocator, io);
     var inspect: ?model.Inspect = null;
     errdefer if (inspect) |meta| {
         allocator.free(meta.requested_path);
@@ -340,13 +231,23 @@ fn analyzeFiles(allocator: std.mem.Allocator, io: std.Io, cfg: model.Config, pro
     const scope_exclude_prefixes = try git_history.dupeStringList(allocator, cfg.exclude_prefixes);
     errdefer git_history.freeStringList(allocator, scope_exclude_prefixes);
 
+    const integration_branch = try allocator.dupe(u8, investigation.branch);
+    errdefer allocator.free(integration_branch);
+    const head_owned = try allocator.dupe(u8, head);
+    errdefer allocator.free(head_owned);
+    const range = if (investigation.range) |value| try allocator.dupe(u8, value) else null;
+    errdefer if (range) |value| allocator.free(value);
+    const rows = try results.toOwnedSlice();
+    errdefer {
+        for (rows) |*row| freeResult(allocator, row);
+        allocator.free(rows);
+    }
     return .{
         .allocator = allocator,
-        .repo_root = repo_root,
-        .history = .{ .head = head, .head_timestamp = head_ts, .range = range_owned, .is_shallow = is_shallow, .is_partial = is_partial, .dirty_worktree = dirty, .commit_count = commit_count },
+        .history = .{ .head = head_owned, .integration_branch = integration_branch, .head_timestamp = head_ts, .range = range, .is_shallow = is_shallow, .is_partial = is_partial, .commit_count = commit_count },
         .scope = .{ .selected_scope = cfg.scope, .filters_active = cfg.scope != .all or cfg.include_prefixes.len > 0 or cfg.exclude_prefixes.len > 0, .include_prefixes = scope_include_prefixes, .exclude_prefixes = scope_exclude_prefixes, .outside_include_path_count = outside_include_paths.count(), .outside_include_change_count = outside_include_change_count, .excluded_path_count = excluded_paths.count(), .excluded_change_count = excluded_change_count },
         .inspect = inspect,
-        .results = try results.toOwnedSlice(),
+        .results = rows,
         .caveats = try caveats.toOwnedSlice(),
     };
 }

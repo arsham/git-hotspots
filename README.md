@@ -18,7 +18,8 @@ from source to try it.
 
 ## Quickstart
 
-You need Git on `PATH`, Zig `0.17.1`, and a local checkout of this repository.
+You need Git with `--attr-source` support on `PATH`, Zig `0.17.1`, and a local
+checkout of this repository.
 From the checkout root:
 
 ```sh
@@ -26,9 +27,15 @@ zig build
 ./zig-out/bin/git-hotspots --repo . --limit 1 --format table
 ```
 
-For example, the table excerpt below is from a run on this repository. Results
-vary with the checkout and its history; the full report also includes scope and
-caveats.
+History comes from the sole local `main` or `master` branch, not the checked-out
+branch. If neither or both exist, choose an existing local branch, for example
+`git config --local git-hotspots.integrationBranch trunk`. Reports show the
+branch and pinned commit. Committed scans ignore per-worktree Git config and
+use private temporary Git metadata outside the repository. Project settings,
+file sizes and current providers use the pinned tree, not caller files.
+
+The example below is a table excerpt from this repository. The full report also
+includes the integration pin, scope and caveats.
 
 ```text
 rank  score   changes churn   confidence lineage path
@@ -40,7 +47,16 @@ The default project scope excludes common build and workflow directories. Use
 `--explain` for the scoring contract. The [user guide](docs/user-guide.md)
 covers scope, formats, [saved settings](docs/user-guide.md#saved-settings-and-offline-editor-support),
 [saved modules](docs/user-guide.md#investigate-saved-modules), and further
-workflows.
+workflows. Commit project settings and module mappings on the integration
+branch; user settings remain local. Keep operator policy files outside the
+checkouts. One directory link is supported if its entire route stays outside
+registered worktrees and Git metadata.
+
+File ranking and inspect JSON now use `schema_version: "2"`: the legacy
+`dirty_worktree` boolean is `null` (not checked), and `current_size` is the
+pinned regular blob size. Names that are not UTF-8 are lossless byte arrays.
+Module list and detail JSON remain at version `"1"`.
+See the [JSON migration notes](docs/user-guide.md#json-compatibility-current-means-pinned).
 
 ## What you can investigate
 
@@ -48,8 +64,8 @@ workflows.
   Git-detected rename lineage and co-change evidence.
 - Inspect one file or export table, JSON or Markdown reports for review or
   downstream tools.
-- Add opt-in syntax evidence with `--symbols`, current-line Git evidence with
-  `--symbol-line-history`, revision-local hunk attribution with
+- Add opt-in syntax evidence from the pinned tree with `--symbols`, current-line
+  Git evidence with `--symbol-line-history`, revision-local hunk attribution with
   `--historical-symbols`, or bounded syntax relationships with
   `--symbol-relationships`. The latter three require `--symbols`.
 - [Inspect a Python call](docs/user-guide.md#which-definition-does-this-python-call-refer-to)
@@ -65,11 +81,12 @@ for supported paths, evidence and limitations.
 
 ## Privacy and limitations
 
-The CLI is local-first: it reads local Git history and does not fetch, push,
-upload source, contact remotes or emit telemetry. Reports use project-relative
-paths and flag incomplete history or a dirty worktree rather than fetching
-more. History and provider evidence are bounded and may be incomplete; read the
-report's caveats before drawing conclusions. Co-change is not dependency proof.
+The CLI reads a local integration commit and its history without using Git
+transport, uploading source, contacting remotes or emitting telemetry. A caller's
+checkout only locates the repository; staged, unstaged and untracked files do
+not affect the evidence. Reports use project-relative paths and flag incomplete
+local history. History and provider evidence are bounded; read the caveats
+before drawing conclusions. Co-change is not dependency proof.
 
 ## Documentation
 

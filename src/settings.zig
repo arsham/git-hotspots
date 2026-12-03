@@ -2,8 +2,9 @@ const std = @import("std");
 const cli = @import("cli.zig");
 const model = @import("model.zig");
 const modules = @import("modules.zig");
-const git_runner = @import("git_runner.zig");
 const facts = @import("settings_facts.zig");
+const Tree = @import("pinned_tree.zig").Tree;
+const max_bytes = modules.max_settings_bytes;
 
 const Value = std.json.Value;
 const Source = struct {
@@ -12,8 +13,10 @@ const Source = struct {
     mapping: ?modules.Mapping = null,
 };
 
-fn invalid(stderr: *std.Io.Writer, source: []const u8, problem: []const u8) !void {
-    try stderr.print("error: {s}: {s}; correct or remove the invalid setting\n", .{ source, problem });
+const SettingsError = std.Io.Writer.Error || error{InvalidSettings};
+
+fn invalid(stderr: *std.Io.Writer, source: []const u8, problem: []const u8) SettingsError {
+    stderr.print("error: {s}: {s}; correct or remove the invalid setting\n", .{ source, problem }) catch |err| return err;
     return error.InvalidSettings;
 }
 
@@ -39,60 +42,68 @@ fn listValue(a: std.mem.Allocator, value: Value) ![]const []const u8 {
     return result;
 }
 
-fn parseFile(a: std.mem.Allocator, io: std.Io, path: []const u8, project: bool, stderr: *std.Io.Writer) !Source {
-    const text = std.Io.Dir.cwd().readFileAlloc(io, path, a, .limited(1024 * 1024)) catch |err| switch (err) {
+fn readUser(a: std.mem.Allocator, io: std.Io, path: []const u8, stderr: *std.Io.Writer) !Source {
+    const text = std.Io.Dir.cwd().readFileAlloc(io, path, a, .limited(max_bytes)) catch |err| switch (err) {
         error.FileNotFound => return .{},
-        error.OutOfMemory => return err,
-        error.StreamTooLong => {
-            try invalid(stderr, path, "file exceeds 1 MiB");
-            unreachable;
-        },
-        else => {
-            try invalid(stderr, path, "cannot read file");
-            unreachable;
-        },
+        error.OutOfMemory, error.Canceled => return err,
+        error.StreamTooLong => return invalid(stderr, "user settings", "file exceeds 1 MiB"),
+        else => return invalid(stderr, "user settings", "cannot read file"),
     };
+    return parse(a, text, "user settings", false, stderr);
+}
+
+fn readProject(a: std.mem.Allocator, tree: *const Tree, stderr: *std.Io.Writer) !Source {
+    const path = ".config/git-hotspots.json";
+    if (tree.lookup(".config")) |dir| {
+        if (dir.kind != .directory) return invalid(stderr, path, "parent is not a directory at the integration pin");
+    }
+    const entry = tree.lookup(path) orelse return .{};
+    if (entry.kind != .regular) return invalid(stderr, path, "not a regular file at the integration pin");
+    if (entry.size) |size| {
+        if (size > max_bytes) return invalid(stderr, path, "file exceeds 1 MiB");
+    }
+    const text = tree.readRegular(a, path, max_bytes) catch |err| switch (err) {
+        error.OutOfMemory, error.Canceled => return err,
+        else => return invalid(stderr, path, "cannot read pinned Git blob"),
+    } orelse return invalid(stderr, path, "cannot read pinned Git blob");
+    return parse(a, text, path, true, stderr);
+}
+
+fn parse(a: std.mem.Allocator, text: []const u8, path: []const u8, project: bool, stderr: *std.Io.Writer) !Source {
     const value = std.json.parseFromSliceLeaky(Value, a, text, .{}) catch |err| switch (err) {
         error.OutOfMemory => return err,
         else => {
-            try invalid(stderr, path, "invalid JSON or duplicate key");
-            unreachable;
+            return invalid(stderr, path, "invalid JSON or duplicate key");
         },
     };
     if (value != .object) {
-        try invalid(stderr, path, "expected a JSON object");
-        unreachable;
+        return invalid(stderr, path, "expected a JSON object");
     }
     var result: Source = .{};
     for (value.object.keys(), value.object.values()) |key, entry| {
         if (std.mem.eql(u8, key, facts.schema.name)) {
             if (entry != .string) {
-                try invalid(stderr, path, "$schema must be a string");
-                unreachable;
+                return invalid(stderr, path, "$schema must be a string");
             }
         } else if (std.mem.eql(u8, key, facts.limit.name)) {
             result.limit = limitValue(entry) orelse {
-                try invalid(stderr, path, "limit must be a positive integer");
-                unreachable;
+                return invalid(stderr, path, "limit must be a positive integer");
             };
         } else if (std.mem.eql(u8, key, facts.exclude.name)) {
             result.exclude = listValue(a, entry) catch |err| switch (err) {
                 error.OutOfMemory => return err,
                 else => {
-                    try invalid(stderr, path, "exclude-prefix must be an array of literal repo-relative prefixes");
-                    unreachable;
+                    return invalid(stderr, path, "exclude-prefix must be an array of literal repo-relative prefixes");
                 },
             };
         } else if (project and std.mem.eql(u8, key, facts.modules.name)) {
             result.mapping = modules.validateMapping(a, entry) catch |err| switch (err) {
                 error.OutOfMemory => return err,
                 error.OverlappingModuleSettings => {
-                    try invalid(stderr, path, "modules contains overlapping directories");
-                    unreachable;
+                    return invalid(stderr, path, "modules contains overlapping directories");
                 },
                 else => {
-                    try invalid(stderr, path, "invalid modules mapping");
-                    unreachable;
+                    return invalid(stderr, path, "invalid modules mapping");
                 },
             };
         } else {
@@ -122,65 +133,36 @@ fn apply(cfg: *model.Config, source: Source, chosen: *?[]const []const u8) void 
     };
 }
 
-pub fn resolve(a: std.mem.Allocator, config_allocator: std.mem.Allocator, io: std.Io, env: std.process.Environ.Map, cfg: *model.Config, stderr: *std.Io.Writer) !?modules.Mapping {
-    // Resolve the invocation path before asking Git about it. If a caller's
-    // symlink changes later, continue using this checkout, never its new target.
-    const inspect = cfg.isOrdinaryInspect();
-    // Git treats -C with an empty argument as staying in the current directory.
-    const input_path = if (cfg.repo_path.len == 0) "." else cfg.repo_path;
-    const command_dir = if (inspect) std.Io.Dir.cwd().realPathFileAlloc(io, input_path, a) catch |err| switch (err) {
-        error.OutOfMemory, error.Canceled => return err,
-        else => return error.NotGitRepository,
-    } else cfg.repo_path;
-    const bare = git_runner.runGitOk(a, io, command_dir, &.{ "rev-parse", "--is-bare-repository" }) catch |err| switch (err) {
-        error.GitFailed => return error.NotGitRepository,
-        else => return err,
-    };
-    if (std.mem.eql(u8, bare, "true\n")) return error.BareRepository;
-    const root_out = git_runner.runGitOk(a, io, command_dir, &.{ "rev-parse", "--show-toplevel" }) catch |err| switch (err) {
-        error.GitFailed => return error.NotGitRepository,
-        else => return err,
-    };
-    // The last LF is Git's delimiter, not the end of the path's bytes.
-    const root = std.mem.cutSuffix(u8, root_out, "\n") orelse return error.NotGitRepository;
-    cfg.resolved_root = root;
-    if (inspect) cfg.resolved_inspect = try @import("repo_context.zig").Context.init(a, io, command_dir, root);
+pub fn resolve(a: std.mem.Allocator, config_allocator: std.mem.Allocator, io: std.Io, env: std.process.Environ.Map, tree: *const Tree, cfg: *model.Config, stderr: *std.Io.Writer) !?modules.Mapping {
     var chosen: ?[]const []const u8 = null;
     const xdg = env.get("XDG_CONFIG_HOME");
     const home = env.get("HOME");
     const base = if (xdg != null and std.fs.path.isAbsolute(xdg.?)) xdg else if (home != null and std.fs.path.isAbsolute(home.?)) try std.fs.path.join(a, &.{ home.?, ".config" }) else null;
     if (base) |dir| {
         const path = try std.fs.path.join(a, &.{ dir, "git-hotspots", "config.json" });
-        apply(cfg, try parseFile(a, io, path, false, stderr), &chosen);
+        const real = tree.investigation.policy.userFile(a, io, path) catch |err| switch (err) {
+            error.OutOfMemory, error.Canceled => return err,
+            error.CheckoutUserSettings => return invalid(stderr, "user settings", "configuration is inside a registered worktree or its Git metadata"),
+            error.UnresolvedConfiguration => return invalid(stderr, "user settings", "use a direct path or one directory link entirely outside registered worktrees and Git metadata"),
+            else => return invalid(stderr, "user settings", "cannot read or verify configuration"),
+        };
+        if (real) |source| apply(cfg, try readUser(a, io, source, stderr), &chosen);
     }
-    const project_path = try std.fs.path.join(a, &.{ root, ".config", "git-hotspots.json" });
-    const project = try parseFile(a, io, project_path, true, stderr);
+    const project = try readProject(a, tree, stderr);
     apply(cfg, project, &chosen);
     if (env.get(facts.limit.env)) |raw| {
-        const n = std.fmt.parseInt(usize, raw, 10) catch {
-            try invalid(stderr, "GIT_HOTSPOTS_LIMIT", "limit must be a positive integer");
-            unreachable;
-        };
-        if (n == 0) {
-            try invalid(stderr, "GIT_HOTSPOTS_LIMIT", "limit must be a positive integer");
-            unreachable;
-        }
+        const n = std.fmt.parseInt(usize, raw, 10) catch return invalid(stderr, "GIT_HOTSPOTS_LIMIT", "limit must be a positive integer");
+        if (n == 0) return invalid(stderr, "GIT_HOTSPOTS_LIMIT", "limit must be a positive integer");
         apply(cfg, .{ .limit = n }, &chosen);
     }
     if (env.get(facts.exclude.env)) |raw| {
         const value = std.json.parseFromSliceLeaky(Value, a, raw, .{}) catch |err| switch (err) {
             error.OutOfMemory => return err,
-            else => {
-                try invalid(stderr, "GIT_HOTSPOTS_EXCLUDE_PREFIX", "expected a JSON array of literal prefixes");
-                unreachable;
-            },
+            else => return invalid(stderr, "GIT_HOTSPOTS_EXCLUDE_PREFIX", "expected a JSON array of literal prefixes"),
         };
         const list = listValue(a, value) catch |err| switch (err) {
             error.OutOfMemory => return err,
-            else => {
-                try invalid(stderr, "GIT_HOTSPOTS_EXCLUDE_PREFIX", "expected a JSON array of literal prefixes");
-                unreachable;
-            },
+            else => return invalid(stderr, "GIT_HOTSPOTS_EXCLUDE_PREFIX", "expected a JSON array of literal prefixes"),
         };
         apply(cfg, .{ .exclude = list }, &chosen);
     }

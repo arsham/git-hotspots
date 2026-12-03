@@ -9,15 +9,17 @@ const relation_summary = @import("report_relation_summary.zig");
 
 pub fn renderJson(allocator: std.mem.Allocator, writer: anytype, analysis: model.Analysis) !void {
     try writer.print("{{\n", .{});
-    try writer.print("  \"schema_version\": \"1\",\n", .{});
+    try writer.writeAll("  \"schema_version\": \"2\",\n");
     try writer.print("  \"tool\": {{ \"name\": \"git-hotspots\", \"version\": \"{s}\" }},\n", .{version.value});
     try writer.print("  \"analysis\": {{\n", .{});
     try writer.print("    \"history\": {{ \"head\": ", .{});
     try fmt.jsonString(writer, analysis.history.head);
+    try writer.writeAll(", \"integration_branch\": ");
+    try fmt.jsonString(writer, analysis.history.integration_branch);
     try writer.print(", \"head_timestamp\": {d}, ", .{analysis.history.head_timestamp});
     try writer.print("\"range\": ", .{});
     if (analysis.history.range) |r| try fmt.jsonString(writer, r) else try writer.print("null", .{});
-    try writer.print(", \"is_shallow\": {}, \"is_partial\": {}, \"auto_fetch\": false, \"dirty_worktree\": {}, \"commit_count\": {d} }},\n", .{ analysis.history.is_shallow, analysis.history.is_partial, analysis.history.dirty_worktree, analysis.history.commit_count });
+    try writer.print(", \"is_shallow\": {}, \"is_partial\": {}, \"auto_fetch\": false, \"dirty_worktree\": null, \"commit_count\": {d} }},\n", .{ analysis.history.is_shallow, analysis.history.is_partial, analysis.history.commit_count });
     try writer.print("    \"scope\": {{ \"selected_scope\": ", .{});
     try fmt.jsonString(writer, model.scopePresetName(analysis.scope.selected_scope));
     try writer.print(", \"filters_active\": {}, \"include_prefixes\": ", .{analysis.scope.filters_active});

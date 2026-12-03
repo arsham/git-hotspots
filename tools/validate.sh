@@ -129,10 +129,11 @@ import json, sys
 with open(sys.argv[1], encoding='utf-8') as fh:
     data = json.load(fh)
 scope = data.get('analysis', {}).get('scope', {})
-print('results=%d caveats=%d dirty=%s scope_active=%s outside_include_paths=%d outside_include_changes=%d excluded_paths=%d excluded_changes=%d' % (
+assert data['schema_version'] == '2'
+assert data['analysis']['history']['dirty_worktree'] is None
+print('results=%d caveats=%d worktree_status=not_checked scope_active=%s outside_include_paths=%d outside_include_changes=%d excluded_paths=%d excluded_changes=%d' % (
     len(data.get('results', [])),
     len(data.get('analysis', {}).get('caveats', [])),
-    str(data.get('analysis', {}).get('history', {}).get('dirty_worktree', False)).lower(),
     '%s/%s' % (scope.get('selected_scope', 'all'), str(scope.get('filters_active', False)).lower()),
     int(scope.get('outside_include_path_count', 0) or 0),
     int(scope.get('outside_include_change_count', 0) or 0),
@@ -167,10 +168,11 @@ historical = data.get('historical_symbols') or {}
 relationships = data.get('symbol_relationships') or {}
 historical_summary = historical.get('summary') or {}
 relationship_summary = relationships.get('summary') or {}
-print('results=%d caveats=%d dirty=%s symbols=%d historical_candidates=%d historical_retained=%d historical_aggregate_bound=%d relationship_records=%d relationship_record_bound=%d' % (
+assert data['schema_version'] == '2'
+assert analysis['history']['dirty_worktree'] is None
+print('results=%d caveats=%d worktree_status=not_checked symbols=%d historical_candidates=%d historical_retained=%d historical_aggregate_bound=%d relationship_records=%d relationship_record_bound=%d' % (
     len(data.get('results') or []),
     len(analysis.get('caveats') or []),
-    str((analysis.get('history') or {}).get('dirty_worktree', False)).lower(),
     len(symbols.get('items') or []),
     int(historical_summary.get('candidate_path_count') or 0),
     int(historical_summary.get('retained_candidate_path_count') or 0),
@@ -498,7 +500,7 @@ assert relationships['summary']['relation_record_count'] == len(relationships['r
 assert relationships['summary']['omitted_record_count'] == 0, 'relationship omitted record count changed'
 assert relationships['providers'][0]['provider']['provenance']['local_only'] is True, 'relationship provider provenance is not local-only'
 assert any(record['target_unresolved'] for record in relationships['records']), 'relationship unresolved target missing'
-assert all(record['provider']['input'].startswith('working-tree:') for record in relationships['records']), 'relationship provider input lost bounded local identity'
+assert all(record['provider']['input'].startswith('commit:') for record in relationships['records']), 'relationship provider input lost bounded local identity'
 assert all(record['evidence_basis'] and record['caveats'] for record in relationships['records']), 'relationship record lost basis or caveats'
 
 for path in (basic_path, self_path, self_scoped_path, scope_filtered_path, scope_project_path, scope_project_duplicate_path, scope_project_include_flow_path, scope_project_include_src_path, scope_src_filtered_path, scope_weird_filtered_path, scope_empty_path, symbol_relationships_path):
@@ -586,7 +588,7 @@ assert 'No result evidence to show.' in include_empty, 'empty include evidence n
 edge_text = read(edge)
 assert 'weird/tab\\tname.txt' in edge_text, 'tab path was not escaped deterministically'
 assert 'glob/\\[literal\\]\\*.txt' in edge_text, 'glob-like path markdown escaping missing'
-assert 'path is deleted or not present at HEAD' in edge_text, 'deleted-file caveat missing'
+assert 'path is absent at the integration pin' in edge_text, 'pinned absence caveat missing'
 assert 'binary or non\\-text churn unavailable for some changes' in edge_text, 'binary caveat missing'
 edge_inspect_text = read(edge_inspect)
 assert '## Inspect' in edge_inspect_text, 'edge inspect section missing'
@@ -624,7 +626,8 @@ assert '- Shown records: 4' in relationship_text, 'relationship markdown shown c
 assert '- Records hidden by human display limit: 16' in relationship_text, 'relationship markdown display-limit omission count missing'
 assert 'Unresolved target' in relationship_text, 'relationship markdown unresolved column missing'
 assert 'call-graph truth' in relationship_text, 'relationship markdown caveat language missing'
-assert r'working\-tree:src/example.py' in relationship_text, 'relationship markdown provider input missing'
+pin = re.search(r'^- Head commit \(pinned\): ([0-9a-f]{40})$', relationship_text, re.MULTILINE)[1]
+assert re.search(rf'commit:{pin}:blob:[0-9a-f]{{40}}:path:src/example\.py', relationship_text), 'relationship markdown pinned provider input missing'
 
 for text in [basic, basic_inspect_text, scope, project, empty, edge_text, edge_inspect_text, read(self_md), self_scoped_text, include_text, include_empty, symbols_text, symbols_limit_text, py_symbols_text, py_symbols_limit_text, py_symbols_path_text, relationship_text]:
     assert '\t' not in text, 'raw tab leaked in markdown'
@@ -661,6 +664,13 @@ explain_output_checks() {
   grep -q -- '--local-lsp' "$help_out" || return 1
   grep -q -- '--modules ' "$help_out" || return 1
   grep -q -- '--module NAME' "$help_out" || return 1
+  grep -Fq -- 'git config --local git-hotspots.integrationBranch trunk' "$help_out" || return 1
+  grep -Fq -- "HEAD~1 means the pin's first parent, not caller HEAD" "$help_out" || return 1
+  grep -Fq -- 'private temporary Git metadata' "$help_out" || return 1
+  grep -Fq -- 'Git environment redirects do not override the named repository' "$help_out" || return 1
+  grep -Fq -- 'Policy files accept direct paths or one external directory link' "$help_out" || return 1
+  grep -Fq -- 'Worktree files, the index and status are not investigation evidence' "$help_out" || return 1
+  grep -Fq -- 'Commit project .config/git-hotspots.json to the integration branch' "$help_out" || return 1
   grep -Fq -- '.git-hotspots.json' "$help_out" || return 1
   grep -q -- '--scope VALUE' "$help_out" || return 1
   grep -q -- 'project (default) or all' "$help_out" || return 1
@@ -680,7 +690,7 @@ explain_output_checks() {
   grep -q -- 'Local-first/no-telemetry boundaries:' "$help_out" || return 1
   grep -q -- 'Hotspots are investigation prompts' "$help_out" || return 1
   grep -q -- 'Provider capability:' "$help_out" || return 1
-  grep -q -- 'current working-tree symbol evidence' "$help_out" || return 1
+  grep -q -- 'current integration-tree symbol evidence' "$help_out" || return 1
   grep -q -- 'no Cargo, crates, module' "$help_out" || return 1
   grep -q -- 'macro expansion, cfg/feature evaluation, type checking' "$help_out" || return 1
   grep -q -- 'dependency graphs, or semantic Rust analysis' "$help_out" || return 1
@@ -965,16 +975,21 @@ src_explain_public_lines = [
     for line_no, line in enumerate(src_explain_path.read_text(encoding='utf-8').splitlines(), 1)
     if line.lstrip().startswith('\\\\')
 ]
+def uses_unqualified_blame(line):
+    # Name the Git command without attributing responsibility to a person.
+    qualified = re.sub(r'\bgit blame\b', '', line, flags=re.IGNORECASE)
+    return re.search(r'\bblame\b', qualified, re.IGNORECASE)
+
 for path in line_history_public_paths:
     if not path.exists():
         failures.append(f'{path}: missing from line-history public wording scan')
         continue
     for line_no, line in enumerate(path.read_text(encoding='utf-8').splitlines(), 1):
-        if re.search(r'\bblame\b', line, re.IGNORECASE):
-            failures.append(f'{path}:{line_no}: public current-line wording must not say blame: {line}')
+        if uses_unqualified_blame(line):
+            failures.append(f'{path}:{line_no}: name the Git command rather than implying responsibility: {line}')
 for line_no, line in src_explain_public_lines:
-    if re.search(r'\bblame\b', line, re.IGNORECASE):
-        failures.append(f'src/explain.zig:{line_no}: public current-line wording must not say blame: {line}')
+    if uses_unqualified_blame(line):
+        failures.append(f'src/explain.zig:{line_no}: name the Git command rather than implying responsibility: {line}')
 
 git_source = Path('src/git.zig').read_text(encoding='utf-8')
 for match in re.finditer(r'"([^"]*current-line Git evidence[^"]*)"', git_source):
@@ -1180,7 +1195,7 @@ allowed = (
     'tree-sitter-tsx-relations',
     'run_budgeted_json CURRENT_SYMBOLS',
     'run_budgeted_json HISTORICAL_SYMBOLS',
-    'current-line Git evidence for HEAD line ranges',
+    'current-line Git evidence for pinned line ranges',
     'runtime dependency scan: python3 source scan',
 )
 
@@ -1271,6 +1286,12 @@ run_timed_json() {
       return 1
       ;;
   esac
+}
+
+smoke_checkout() {
+  git -c core.hooksPath=/dev/null clone --local --no-hardlinks --quiet -- "$1" "$2" > /dev/null 2>&1 &&
+    git -C "$2" update-ref refs/heads/validation-integration HEAD > /dev/null 2>&1 &&
+    git -C "$2" config --local git-hotspots.integrationBranch validation-integration
 }
 
 fixture_json_checks() {
@@ -1431,7 +1452,7 @@ for path, provider_name, expected_kinds, require_unresolved, duplicate_guard in 
     assert expected_kinds.issubset({item['kind'] for item in relationships['records']}), path
     if require_unresolved:
         assert any(item['target_unresolved'] for item in relationships['records']), path
-    assert all(item['provider']['input'].startswith('working-tree:') for item in relationships['records'])
+    assert all(item['provider']['input'].startswith('commit:') for item in relationships['records'])
     if duplicate_guard is not None:
         source, target, expected_duplicate_kinds, expected_duplicate_bases = duplicate_guard
         matches = [
@@ -1598,14 +1619,14 @@ PY
   ! grep -Fq -- 'current_line_history' "$PY_LINE_HISTORY_MISSING_JSON" || return 1
   printf '# dirty inspected\n' >> fixtures/python-symbols/src/example.py
   "$EXE" --repo fixtures/python-symbols --inspect src/example.py --symbols --symbol-line-history --format json > "$PY_LINE_HISTORY_DIRTY_JSON" || return 1
-  grep -Fq -- 'current-line Git evidence skipped: inspected file has staged or unstaged content changes' "$PY_LINE_HISTORY_DIRTY_JSON" || return 1
+  cmp "$PY_LINE_HISTORY_JSON" "$PY_LINE_HISTORY_DIRTY_JSON" || return 1
   git -C fixtures/python-symbols checkout -q -- src/example.py
   printf '# dirty unrelated\n' >> fixtures/python-symbols/src/other.py
   "$EXE" --repo fixtures/python-symbols --inspect src/example.py --symbols --symbol-line-history --format json > "$PY_LINE_HISTORY_UNRELATED_JSON" || return 1
   grep -Fq -- '"failure": "ok"' "$PY_LINE_HISTORY_UNRELATED_JSON" || return 1
   git -C fixtures/python-symbols checkout -q -- src/other.py
   have_python || return 1
-  python3 - "$SYMBOLS_JSON" "$SYMBOLS_UNSUPPORTED_JSON" "$SYMBOLS_SYMLINK_JSON" "$SYMBOLS_LIMIT_JSON" "$GO_SYMBOLS_JSON" "$GO_SYMBOLS_LIMIT_JSON" "$GO_SYMBOLS_EMPTY_JSON" "$GO_SYMBOLS_INVALID_JSON" "$GO_SYMBOLS_CAVEATED_JSON" "$GO_SYMBOLS_SYMLINK_JSON" "$GO_SYMBOLS_LARGE_JSON" "$GO_SYMBOLS_MISSING_JSON" "$GO_SYMBOLS_ALIAS_JSON" "$GO_SYMBOLS_OTHER_JSON" "$GO_LINE_HISTORY_JSON" "$GO_LINE_HISTORY_SHALLOW_JSON" "$GO_LINE_HISTORY_PARTIAL_JSON" "$PY_SYMBOLS_JSON" "$PY_SYMBOLS_LIMIT_JSON" "$PY_SYMBOLS_EMPTY_JSON" "$PY_SYMBOLS_INVALID_JSON" "$PY_SYMBOLS_GENERATED_JSON" "$PY_SYMBOLS_SYMLINK_JSON" "$PY_SYMBOLS_LARGE_JSON" "$PY_SYMBOLS_MISSING_JSON" "$PY_SYMBOLS_ALIAS_JSON" "$PY_SYMBOLS_OTHER_JSON" "$PY_LINE_HISTORY_JSON" "$PY_LINE_HISTORY_SHALLOW_JSON" "$PY_LINE_HISTORY_PARTIAL_JSON" "$PY_LINE_HISTORY_EMPTY_JSON" "$PY_LINE_HISTORY_DIRTY_JSON" "$PY_LINE_HISTORY_UNRELATED_JSON" <<'PY'
+  python3 - "$SYMBOLS_JSON" "$SYMBOLS_UNSUPPORTED_JSON" "$SYMBOLS_SYMLINK_JSON" "$SYMBOLS_LIMIT_JSON" "$GO_SYMBOLS_JSON" "$GO_SYMBOLS_LIMIT_JSON" "$GO_SYMBOLS_EMPTY_JSON" "$GO_SYMBOLS_INVALID_JSON" "$GO_SYMBOLS_CAVEATED_JSON" "$GO_SYMBOLS_SYMLINK_JSON" "$GO_SYMBOLS_LARGE_JSON" "$GO_SYMBOLS_MISSING_JSON" "$GO_SYMBOLS_ALIAS_JSON" "$GO_SYMBOLS_OTHER_JSON" "$GO_LINE_HISTORY_JSON" "$GO_LINE_HISTORY_SHALLOW_JSON" "$GO_LINE_HISTORY_PARTIAL_JSON" "$PY_SYMBOLS_JSON" "$PY_SYMBOLS_LIMIT_JSON" "$PY_SYMBOLS_EMPTY_JSON" "$PY_SYMBOLS_INVALID_JSON" "$PY_SYMBOLS_GENERATED_JSON" "$PY_SYMBOLS_SYMLINK_JSON" "$PY_SYMBOLS_LARGE_JSON" "$PY_SYMBOLS_MISSING_JSON" "$PY_SYMBOLS_ALIAS_JSON" "$PY_SYMBOLS_OTHER_JSON" "$PY_LINE_HISTORY_JSON" "$PY_LINE_HISTORY_SHALLOW_JSON" "$PY_LINE_HISTORY_PARTIAL_JSON" "$PY_LINE_HISTORY_EMPTY_JSON" "$PY_LINE_HISTORY_DIRTY_JSON" "$PY_LINE_HISTORY_UNRELATED_JSON" <<'PY' || return 1
 import json, sys
 success, unsupported, symlink, limited, go_success, go_limited, go_empty, go_invalid, go_caveated, go_symlink, go_large, go_missing, go_alias, go_other, go_line, go_line_shallow, go_line_partial, py_success, py_limited, py_empty, py_invalid, py_generated, py_symlink, py_large, py_missing, py_alias, py_other, py_line, py_line_shallow, py_line_partial, py_line_empty, py_line_dirty, py_line_unrelated = [json.load(open(path, encoding='utf-8')) for path in sys.argv[1:]]
 for data in (success, unsupported, symlink, limited):
@@ -1614,7 +1635,7 @@ for data in (success, unsupported, symlink, limited):
     assert 'items' in symbols and 'rows' not in symbols, 'symbols items schema mismatch'
     provider = symbols['provider']
     assert provider['provenance']['local_only'] is True, 'local provenance missing'
-    assert provider['provenance']['input'].startswith('working-tree:'), 'provider input provenance mismatch'
+    assert provider['provenance']['input'].startswith('commit:'), 'provider input provenance mismatch'
     assert 'provider_name' not in provider['provenance'] and 'input_identity' not in provider['provenance'], 'old provenance keys leaked'
 for row in success['symbols']['items']:
     assert row['provider'] == 'tree-sitter-zig', 'symbol row provider missing'
@@ -1671,7 +1692,7 @@ assert any(row['current_line_history']['most_recent_line_touched_timestamp'] == 
 assert any('shallow' in ' '.join(row['current_line_history']['caveats']) for row in py_line_shallow['symbols']['items']), 'Python shallow caveat missing'
 assert any('partial/promisor' in ' '.join(row['current_line_history']['caveats']) for row in py_line_partial['symbols']['items']), 'Python partial caveat missing'
 assert any(row['current_line_history']['uncommitted_or_unblamable_line_count'] > 0 for row in py_line_empty['symbols']['items']), 'Python empty-file line history did not degrade honestly'
-assert all(row['current_line_history']['failure'] == 'skipped' for row in py_line_dirty['symbols']['items']), 'Python dirty inspected file did not skip line history'
+assert py_line_dirty == py_line, 'live edits changed pinned Python line evidence'
 assert all(row['current_line_history']['failure'] == 'ok' for row in py_line_unrelated['symbols']['items']), 'Python unrelated dirty file changed line history'
 for data in (py_success, py_limited, py_empty, py_invalid, py_generated, py_symlink, py_large, py_missing, py_alias, py_other):
     text = json.dumps(data, ensure_ascii=False)
@@ -1788,15 +1809,15 @@ PY
   rm -f fixtures/lua-symbols/src/untracked.lua
   printf '%s\n' '-- dirty inspected' >> fixtures/lua-symbols/src/example.lua
   "$EXE" --repo fixtures/lua-symbols --inspect src/example.lua --symbols --symbol-line-history --format json > "$LUA_LINE_HISTORY_DIRTY_JSON" || return 1
-  grep -Fq -- 'current-line Git evidence skipped: inspected file has staged or unstaged content changes' "$LUA_LINE_HISTORY_DIRTY_JSON" || return 1
+  cmp "$LUA_LINE_HISTORY_JSON" "$LUA_LINE_HISTORY_DIRTY_JSON" || return 1
   git -C fixtures/lua-symbols checkout -q -- src/example.lua
   printf '%s\n' '-- dirty unrelated' >> fixtures/lua-symbols/src/other.lua
   "$EXE" --repo fixtures/lua-symbols --inspect src/example.lua --symbols --symbol-line-history --format json > "$LUA_LINE_HISTORY_UNRELATED_JSON" || return 1
   grep -Fq -- '"failure": "ok"' "$LUA_LINE_HISTORY_UNRELATED_JSON" || return 1
   git -C fixtures/lua-symbols checkout -q -- src/other.lua
   if sh -c 'tmp=$(mktemp -d); git init -q -b main "$tmp" && "$0" --repo "$tmp" --inspect src/example.lua --symbols --symbol-line-history --format json' "$EXE" > "$ARTIFACT_DIR/lua-line-history-no-history.out" 2> "$ARTIFACT_DIR/lua-line-history-no-history.err"; then return 1; fi
-  grep -q -- 'repository has no commits' "$ARTIFACT_DIR/lua-line-history-no-history.err" || return 1
-  python3 - "$LUA_SYMBOLS_JSON" "$LUA_LINE_HISTORY_JSON" "$LUA_LINE_HISTORY_SHALLOW_JSON" "$LUA_LINE_HISTORY_PARTIAL_JSON" "$LUA_LINE_HISTORY_EMPTY_JSON" "$LUA_LINE_HISTORY_INVALID_JSON" "$LUA_LINE_HISTORY_GENERATED_JSON" "$LUA_LINE_HISTORY_DYNAMIC_JSON" "$LUA_LINE_HISTORY_METATABLE_JSON" "$LUA_LINE_HISTORY_EMBEDDED_JSON" "$LUA_LINE_HISTORY_SYMLINK_JSON" "$LUA_LINE_HISTORY_LARGE_JSON" "$LUA_LINE_HISTORY_MISSING_JSON" "$LUA_LINE_HISTORY_ALIAS_JSON" "$LUA_LINE_HISTORY_DIRTY_JSON" "$LUA_LINE_HISTORY_UNRELATED_JSON" <<'PY'
+  grep -q -- 'no local main or master branch exists' "$ARTIFACT_DIR/lua-line-history-no-history.err" || return 1
+  python3 - "$LUA_SYMBOLS_JSON" "$LUA_LINE_HISTORY_JSON" "$LUA_LINE_HISTORY_SHALLOW_JSON" "$LUA_LINE_HISTORY_PARTIAL_JSON" "$LUA_LINE_HISTORY_EMPTY_JSON" "$LUA_LINE_HISTORY_INVALID_JSON" "$LUA_LINE_HISTORY_GENERATED_JSON" "$LUA_LINE_HISTORY_DYNAMIC_JSON" "$LUA_LINE_HISTORY_METATABLE_JSON" "$LUA_LINE_HISTORY_EMBEDDED_JSON" "$LUA_LINE_HISTORY_SYMLINK_JSON" "$LUA_LINE_HISTORY_LARGE_JSON" "$LUA_LINE_HISTORY_MISSING_JSON" "$LUA_LINE_HISTORY_ALIAS_JSON" "$LUA_LINE_HISTORY_DIRTY_JSON" "$LUA_LINE_HISTORY_UNRELATED_JSON" <<'PY' || return 1
 import json, sys
 symbols, line, shallow, partial, empty, invalid, generated, dynamic, metatable, embedded, symlink, large, missing, alias, dirty, unrelated = [json.load(open(path, encoding='utf-8')) for path in sys.argv[1:]]
 assert symbols['symbols']['provider']['name'] == 'tree-sitter-lua', 'Lua provider missing'
@@ -1816,7 +1837,7 @@ for data in (generated, dynamic, metatable, embedded):
 for data in (symlink, large, missing):
     assert data['symbols']['provider']['failure'] == 'unavailable' and data['symbols']['items'] == [], 'unavailable Lua file changed'
 assert alias['inspect']['requested_path'] == 'src/old-example.lua' and alias['inspect']['matched_path'] == 'src/example.lua', 'Lua alias changed'
-assert all(row['current_line_history']['failure'] == 'skipped' for row in dirty['symbols']['items']), 'Lua dirty inspected file did not skip'
+assert dirty == line, 'live edits changed pinned Lua line evidence'
 assert all(row['current_line_history']['failure'] == 'ok' for row in unrelated['symbols']['items']), 'Lua unrelated dirty file changed line history'
 for data in (line, shallow, partial, empty, invalid, generated, dynamic, metatable, embedded, symlink, large, missing, alias, dirty, unrelated):
     text = json.dumps(data, ensure_ascii=False)
@@ -1946,11 +1967,11 @@ PY2
   "$EXE" --repo fixtures/edge --inspect 'weird/tab\tname.txt' --format json > "$EDGE_INSPECT_TAB_JSON" || return 1
   if "$EXE" --repo fixtures/basic --progress --since does-not-exist > "$ARTIFACT_DIR/progress-invalid-since.out" 2> "$ARTIFACT_DIR/progress-invalid-since.err"; then return 1; fi
   grep -q -- 'progress: checking repository' "$ARTIFACT_DIR/progress-invalid-since.err" || return 1
-  grep -q -- '--since must name' "$ARTIFACT_DIR/progress-invalid-since.err" || return 1
+  grep -q -- '--since must resolve to an ancestor' "$ARTIFACT_DIR/progress-invalid-since.err" || return 1
   "$EXE" --repo fixtures/shallow --format json > "$SHALLOW_JSON" || return 1
   "$EXE" --repo fixtures/partial --format json > "$PARTIAL_JSON" || return 1
-  # Use the same committed history without reading untracked personal project settings.
-  git clone --quiet --no-hardlinks -- "$ROOT" "$ARTIFACT_DIR/self-repo" || return 1
+  # Smoke the committed history in a disposable clone, not the build checkout.
+  smoke_checkout "$ROOT" "$ARTIFACT_DIR/self-repo" || return 1
   "$EXE" --repo "$ARTIFACT_DIR/self-repo" --format json > "$SELF_JSON" || return 1
   "$EXE" --repo "$ARTIFACT_DIR/self-repo" --format markdown > "$SELF_MARKDOWN" || return 1
   "$EXE" --repo "$ARTIFACT_DIR/self-repo" --exclude-prefix .flow/ --limit 10 --format json > "$SELF_SCOPED_JSON" || return 1
@@ -2031,10 +2052,12 @@ real_repo_smoke() {
   label=$1
   repo=$2
   safe_label "$label" || { fail_rung "real repo smoke $label" "label must use only letters, digits, dot, underscore, or hyphen"; return 1; }
-  if ! git -C "$repo" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
-    fail_rung "real repo smoke $label" "repository argument is not a Git worktree"
+  copy=$(mktemp -d "$ARTIFACT_DIR/smoke.XXXXXX")
+  if ! smoke_checkout "$repo" "$copy"; then
+    fail_rung "real repo smoke $label" "could not make a disposable local checkout"
     return 1
   fi
+  repo=$copy
 
   table_out=$(mktemp "$ARTIFACT_DIR/table.XXXXXX")
   json_out=$(mktemp "$ARTIFACT_DIR/real.XXXXXX.json")
@@ -2298,8 +2321,8 @@ PY
   fi
 
   if [ "$table_status" = pass ] && [ "$json_status" = pass ] && [ "$markdown_status" = pass ] && [ "$project_table_status" = pass ] && [ "$project_json_status" = pass ] && [ "$project_markdown_status" = pass ] && [ "$progress_status" = pass ]; then
-    summary=$(json_count_summary "$json_out") || summary='results=unknown caveats=unknown dirty=unknown'
-    project_summary=$(json_count_summary "$project_json_out") || project_summary='results=unknown caveats=unknown dirty=unknown'
+    summary=$(json_count_summary "$json_out") || summary='results=unknown caveats=unknown worktree_status=unknown'
+    project_summary=$(json_count_summary "$project_json_out") || project_summary='results=unknown caveats=unknown worktree_status=unknown'
     elapsed=${timing#*|}
     project_elapsed=${project_timing#*|}
     printf 'real-repo label=%s commits=%s tracked_files=%s tracked_go_files=%s tracked_python_files=%s tracked_javascript_files=%s tracked_lua_files=%s tracked_rust_files=%s tracked_typescript_files=%s go_symbol=%s python_symbol=%s python_line_history=%s javascript_symbol=%s javascript_line_history=%s lua_symbol=%s lua_line_history=%s rust_symbol=%s rust_line_history=%s typescript_symbol=%s typescript_line_history=%s all_table=%s all_json=%s all_markdown=%s all_%s all_elapsed=%s project_table=%s project_json=%s project_markdown=%s project_progress=%s project_%s project_elapsed=%s\n' "$label" "$commit_count" "$tracked_file_count" "$tracked_go_count" "$tracked_python_count" "$tracked_javascript_count" "$tracked_lua_count" "$tracked_rust_count" "$tracked_typescript_count" "$go_symbol_status" "$python_symbol_status" "$python_line_history_status" "$javascript_symbol_status" "$javascript_line_history_status" "$lua_symbol_status" "$lua_line_history_status" "$rust_symbol_status" "$rust_line_history_status" "$typescript_symbol_status" "$typescript_line_history_status" "$table_status" "$json_status" "$markdown_status" "$summary" "$elapsed" "$project_table_status" "$project_json_status" "$project_markdown_status" "$progress_status" "$project_summary" "$project_elapsed" >> "$SMOKES"
@@ -2523,7 +2546,10 @@ else
   fail_rung "runtime dependency scan" "forbidden runtime dependency command detected or python3 unavailable"
 fi
 
+run_quiet "selected integration branch, pinned range and ref moves" python3 -B tests/integration-branch.py "$EXE"
 run_quiet "saved module Git oracle and drill-down" python3 tests/module-investigation.py "$EXE" "$ARTIFACT_DIR"
+run_quiet "cross-worktree pinned evidence and settings boundaries" python3 tests/pinned-investigation.py "$EXE"
+run_quiet "byte-exact Git paths and rename evidence" python3 tests/pinned-paths.py "$EXE"
 run_quiet "uncached history baseline fixture" python3 tests/history-baseline.py "$EXE"
 run_quiet "bounded inspection batches and serial recovery" python3 tests/inspect-batches.py "$EXE"
 
@@ -2614,7 +2640,7 @@ else
   printf '  - none\n'
 fi
 printf 'privacy: summary uses labels and bounded counts only; raw reports and absolute private paths are not printed.\n'
-printf 'local-only: no fetch, pull, push, upload, telemetry, remote enrichment, CI service, default provider runtime, cache requirement, package publishing, release automation, or remote release metadata; unpublished local Linux packaged dogfood uses ignored dist outputs only; opt-in Tree-sitter Zig, Go, Python, JavaScript, Lua, Rust, TypeScript, or TSX symbols are local current-file enrichment.\n'
+printf 'local-only: Git transport denied; no upload, telemetry, remote enrichment, CI service, default provider runtime, cache requirement, package publishing, release automation, or remote release metadata; unpublished local Linux packaged dogfood uses ignored dist outputs only; opt-in Tree-sitter Zig, Go, Python, JavaScript, Lua, Rust, TypeScript, or TSX symbols are local current-file enrichment.\n'
 
 if [ "$FAILURES" -ne 0 ]; then
   printf 'validate: %d rung(s) failed\n' "$FAILURES" >&2

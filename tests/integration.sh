@@ -107,6 +107,13 @@ grep -q -- '--definition-at LINE:COLUMN' "$tmp_dir/git-hotspots-help.txt"
 grep -q -- '--local-lsp' "$tmp_dir/git-hotspots-help.txt"
 grep -q -- '--modules ' "$tmp_dir/git-hotspots-help.txt"
 grep -q -- '--module NAME' "$tmp_dir/git-hotspots-help.txt"
+grep -Fq -- 'git config --local git-hotspots.integrationBranch trunk' "$tmp_dir/git-hotspots-help.txt"
+grep -Fq -- "HEAD~1 means the pin's first parent, not caller HEAD" "$tmp_dir/git-hotspots-help.txt"
+grep -Fq -- 'private temporary Git metadata' "$tmp_dir/git-hotspots-help.txt"
+grep -Fq -- 'Git environment redirects do not override the named repository' "$tmp_dir/git-hotspots-help.txt"
+grep -Fq -- 'Policy files accept direct paths or one external directory link' "$tmp_dir/git-hotspots-help.txt"
+grep -Fq -- 'Worktree files, the index and status are not investigation evidence' "$tmp_dir/git-hotspots-help.txt"
+grep -Fq -- 'Commit project .config/git-hotspots.json to the integration branch' "$tmp_dir/git-hotspots-help.txt"
 grep -Fq -- '.git-hotspots.json' "$tmp_dir/git-hotspots-help.txt"
 grep -Fq -- 'GIT_HOTSPOTS_LIMIT' "$tmp_dir/git-hotspots-help.txt"
 grep -Fq -- 'GIT_HOTSPOTS_EXCLUDE_PREFIX' "$tmp_dir/git-hotspots-help.txt"
@@ -114,6 +121,8 @@ grep -Fq -- 'modules: project only' "$tmp_dir/git-hotspots-help.txt"
 grep -Fq -- 'Project file: {"modules":{"Core":["src","lib"]}}' "$tmp_dir/git-hotspots-help.txt"
 grep -Fq -- 'the bare mapping' "$tmp_dir/git-hotspots-help.txt"
 python3 tests/module-investigation.py "$EXE_ABS" "$tmp_dir"
+python3 tests/pinned-investigation.py "$EXE_ABS"
+python3 tests/pinned-paths.py "$EXE_ABS"
 grep -q -- "--scope VALUE" "$tmp_dir/git-hotspots-help.txt"
 grep -q -- "project (default) or all" "$tmp_dir/git-hotspots-help.txt"
 grep -q -- "--progress" "$tmp_dir/git-hotspots-help.txt"
@@ -127,7 +136,7 @@ grep -q -- "Examples:" "$tmp_dir/git-hotspots-help.txt"
 grep -q -- "Local-first/no-telemetry boundaries:" "$tmp_dir/git-hotspots-help.txt"
 grep -q -- "Hotspots are investigation prompts" "$tmp_dir/git-hotspots-help.txt"
 grep -q -- "Provider capability:" "$tmp_dir/git-hotspots-help.txt"
-grep -q -- "current working-tree symbol evidence" "$tmp_dir/git-hotspots-help.txt"
+grep -q -- "current integration-tree symbol evidence" "$tmp_dir/git-hotspots-help.txt"
 grep -q -- "no Cargo, crates, module" "$tmp_dir/git-hotspots-help.txt"
 grep -q -- "macro expansion, cfg/feature evaluation, type checking" "$tmp_dir/git-hotspots-help.txt"
 grep -q -- "dependency graphs, or semantic Rust analysis" "$tmp_dir/git-hotspots-help.txt"
@@ -370,7 +379,7 @@ assert relationships['summary']['relation_record_count'] == len(relationships['r
 assert relationships['records'], 'expected Python relation records'
 assert any(item['target_unresolved'] for item in relationships['records'])
 assert all('source_endpoint' in item and 'target_endpoint' in item for item in relationships['records'])
-assert all(item['provider']['input'].startswith('working-tree:') for item in relationships['records'])
+assert all(item['provider']['input'].startswith('commit:') for item in relationships['records'])
 def records_for(source, target):
     return [
         item for item in relationships['records']
@@ -475,7 +484,7 @@ for path, provider_name, expected_kinds, require_unresolved, duplicate_guard in 
     assert expected_kinds.issubset({item['kind'] for item in relationships['records']}), path
     if require_unresolved:
         assert any(item['target_unresolved'] for item in relationships['records']), path
-    assert all(item['provider']['input'].startswith('working-tree:') for item in relationships['records'])
+    assert all(item['provider']['input'].startswith('commit:') for item in relationships['records'])
     if duplicate_guard is not None:
         source, target, expected_duplicate_kinds, expected_duplicate_bases = duplicate_guard
         matches = [
@@ -553,7 +562,7 @@ grep -Eq -- '"failure": "(failed|ok)"' "$tmp_dir/git-hotspots-line-history-broke
 grep -Fq -- '"failure": "unavailable"' "$tmp_dir/git-hotspots-line-history-link.json"
 printf 'dirty inspected\n' >> fixtures/symbol-line-history/src/current.zig
 "$EXE" --repo fixtures/symbol-line-history --inspect src/current.zig --symbols --symbol-line-history --format json > "$tmp_dir/git-hotspots-line-history-dirty-inspected.json"
-grep -Fq -- 'current-line Git evidence skipped: inspected file has staged or unstaged content changes' "$tmp_dir/git-hotspots-line-history-dirty-inspected.json"
+cmp "$tmp_dir/git-hotspots-line-history-success.json" "$tmp_dir/git-hotspots-line-history-dirty-inspected.json"
 git -C fixtures/symbol-line-history checkout -q -- src/current.zig
 printf 'dirty unrelated\n' >> fixtures/symbol-line-history/src/readme.txt
 "$EXE" --repo fixtures/symbol-line-history --inspect src/current.zig --symbols --symbol-line-history --format json > "$tmp_dir/git-hotspots-line-history-dirty-unrelated.json"
@@ -629,7 +638,7 @@ grep -Fq -- '"failure": "unavailable"' "$tmp_dir/git-hotspots-go-line-history-mi
 grep -Fq -- '"matched_path": "src/example.go"' "$tmp_dir/git-hotspots-go-line-history-rename-alias.json"
 printf '// dirty inspected\n' >> fixtures/go-symbols/src/example.go
 "$EXE" --repo fixtures/go-symbols --inspect src/example.go --symbols --symbol-line-history --format json > "$tmp_dir/git-hotspots-go-line-history-dirty-inspected.json"
-grep -Fq -- 'current-line Git evidence skipped: inspected file has staged or unstaged content changes' "$tmp_dir/git-hotspots-go-line-history-dirty-inspected.json"
+cmp "$tmp_dir/git-hotspots-go-line-history-success.json" "$tmp_dir/git-hotspots-go-line-history-dirty-inspected.json"
 git -C fixtures/go-symbols checkout -q -- src/example.go
 printf '// dirty unrelated\n' >> fixtures/go-symbols/src/other.go
 "$EXE" --repo fixtures/go-symbols --inspect src/example.go --symbols --symbol-line-history --format json > "$tmp_dir/git-hotspots-go-line-history-dirty-unrelated.json"
@@ -720,7 +729,7 @@ grep -Fq -- '"failure": "unavailable"' "$tmp_dir/git-hotspots-python-line-histor
 ! grep -Fq -- 'current_line_history' "$tmp_dir/git-hotspots-python-line-history-missing-unavailable.json"
 printf '# dirty inspected\n' >> fixtures/python-symbols/src/example.py
 "$EXE" --repo fixtures/python-symbols --inspect src/example.py --symbols --symbol-line-history --format json > "$tmp_dir/git-hotspots-python-line-history-dirty-inspected.json"
-grep -Fq -- 'current-line Git evidence skipped: inspected file has staged or unstaged content changes' "$tmp_dir/git-hotspots-python-line-history-dirty-inspected.json"
+cmp "$tmp_dir/git-hotspots-python-line-history-success.json" "$tmp_dir/git-hotspots-python-line-history-dirty-inspected.json"
 git -C fixtures/python-symbols checkout -q -- src/example.py
 printf '# dirty unrelated\n' >> fixtures/python-symbols/src/other.py
 "$EXE" --repo fixtures/python-symbols --inspect src/example.py --symbols --symbol-line-history --format json > "$tmp_dir/git-hotspots-python-line-history-dirty-unrelated.json"
@@ -753,7 +762,7 @@ assert any(row['current_line_history']['most_recent_line_touched_timestamp'] == 
 assert any('shallow' in ' '.join(row['current_line_history']['caveats']) for row in line_shallow['symbols']['items'])
 assert any('partial/promisor' in ' '.join(row['current_line_history']['caveats']) for row in line_partial['symbols']['items'])
 assert any(row['current_line_history']['uncommitted_or_unblamable_line_count'] > 0 for row in line_empty['symbols']['items'])
-assert all(row['current_line_history']['failure'] == 'skipped' for row in line_dirty['symbols']['items'])
+assert line_dirty == line, 'live edits changed pinned line evidence'
 assert all(row['current_line_history']['failure'] == 'ok' for row in line_unrelated['symbols']['items'])
 for data in (success, limited, empty, invalid, generated, symlink, large, missing, alias, other):
     text = json.dumps(data, ensure_ascii=False)
@@ -835,7 +844,7 @@ grep -Fq -- '"failure": "unavailable"' "$tmp_dir/git-hotspots-javascript-line-hi
 grep -Fq -- '"matched_path": "src/example.mjs"' "$tmp_dir/git-hotspots-javascript-line-history-rename-alias.json"
 printf '// dirty inspected\n' >> fixtures/javascript-symbols/src/example.mjs
 "$EXE" --repo fixtures/javascript-symbols --inspect src/example.mjs --symbols --symbol-line-history --format json > "$tmp_dir/git-hotspots-javascript-line-history-dirty-inspected.json"
-grep -Fq -- 'current-line Git evidence skipped: inspected file has staged or unstaged content changes' "$tmp_dir/git-hotspots-javascript-line-history-dirty-inspected.json"
+cmp "$tmp_dir/git-hotspots-javascript-line-history-success.json" "$tmp_dir/git-hotspots-javascript-line-history-dirty-inspected.json"
 git -C fixtures/javascript-symbols checkout -q -- src/example.mjs
 printf '// dirty unrelated\n' >> fixtures/javascript-symbols/src/other.js
 "$EXE" --repo fixtures/javascript-symbols --inspect src/example.mjs --symbols --symbol-line-history --format json > "$tmp_dir/git-hotspots-javascript-line-history-dirty-unrelated.json"
@@ -888,7 +897,7 @@ assert line_large['symbols']['provider']['failure'] == 'unavailable' and line_la
 assert line_missing['symbols']['provider']['failure'] == 'unavailable' and line_missing['symbols']['items'] == []
 assert line_alias['inspect']['requested_path'] == 'src/old-example.mjs' and line_alias['inspect']['matched_path'] == 'src/example.mjs'
 assert all(row['path'] == 'src/example.mjs' for row in line_alias['symbols']['items'])
-assert all(row['current_line_history']['failure'] == 'skipped' for row in line_dirty['symbols']['items'])
+assert line_dirty == line, 'live edits changed pinned line evidence'
 assert all(row['current_line_history']['failure'] == 'ok' for row in line_unrelated['symbols']['items'])
 for data in (success, limited, commonjs, jsx, anonymous, empty, invalid, generated, symlink, large, missing, alias, other):
     text = json.dumps(data, ensure_ascii=False)
@@ -962,13 +971,13 @@ assert_fails_with_stderr lua-line-history-untracked "--inspect target has no mat
 rm -f fixtures/lua-symbols/src/untracked.lua
 printf '%s\n' '-- dirty inspected' >> fixtures/lua-symbols/src/example.lua
 "$EXE" --repo fixtures/lua-symbols --inspect src/example.lua --symbols --symbol-line-history --format json > "$tmp_dir/git-hotspots-lua-line-history-dirty-inspected.json"
-grep -Fq -- 'current-line Git evidence skipped: inspected file has staged or unstaged content changes' "$tmp_dir/git-hotspots-lua-line-history-dirty-inspected.json"
+cmp "$tmp_dir/git-hotspots-lua-line-history.json" "$tmp_dir/git-hotspots-lua-line-history-dirty-inspected.json"
 git -C fixtures/lua-symbols checkout -q -- src/example.lua
 printf '%s\n' '-- dirty unrelated' >> fixtures/lua-symbols/src/other.lua
 "$EXE" --repo fixtures/lua-symbols --inspect src/example.lua --symbols --symbol-line-history --format json > "$tmp_dir/git-hotspots-lua-line-history-dirty-unrelated.json"
 grep -Fq -- '"failure": "ok"' "$tmp_dir/git-hotspots-lua-line-history-dirty-unrelated.json"
 git -C fixtures/lua-symbols checkout -q -- src/other.lua
-assert_fails_with_stderr lua-line-history-no-history "repository has no commits" sh -c 'tmp=$(mktemp -d); git init -q -b main "$tmp" && "$0" --repo "$tmp" --inspect src/example.lua --symbols --symbol-line-history --format json' "$EXE"
+assert_fails_with_stderr lua-line-history-no-history "no local main or master branch exists" sh -c 'tmp=$(mktemp -d); git init -q -b main "$tmp" && "$0" --repo "$tmp" --inspect src/example.lua --symbols --symbol-line-history --format json' "$EXE"
 python3 - "$tmp_dir/git-hotspots-lua-symbols.json" "$tmp_dir/git-hotspots-lua-symbols-limit.json" "$tmp_dir/git-hotspots-lua-symbols-empty.json" "$tmp_dir/git-hotspots-lua-symbols-invalid.json" "$tmp_dir/git-hotspots-lua-symbols-generated.json" "$tmp_dir/git-hotspots-lua-symbols-dynamic-table.json" "$tmp_dir/git-hotspots-lua-symbols-metatable.json" "$tmp_dir/git-hotspots-lua-symbols-embedded-dsl.json" "$tmp_dir/git-hotspots-lua-symbols-symlink-unavailable.json" "$tmp_dir/git-hotspots-lua-symbols-large-unavailable.json" "$tmp_dir/git-hotspots-lua-symbols-missing-unavailable.json" "$tmp_dir/git-hotspots-lua-symbols-rename-alias.json" "$tmp_dir/git-hotspots-lua-symbols-other.json" "$tmp_dir/git-hotspots-lua-line-history.json" "$tmp_dir/git-hotspots-lua-line-history-shallow.json" "$tmp_dir/git-hotspots-lua-line-history-partial.json" "$tmp_dir/git-hotspots-lua-line-history-empty.json" "$tmp_dir/git-hotspots-lua-line-history-invalid.json" "$tmp_dir/git-hotspots-lua-line-history-generated.json" "$tmp_dir/git-hotspots-lua-line-history-dynamic-table.json" "$tmp_dir/git-hotspots-lua-line-history-metatable.json" "$tmp_dir/git-hotspots-lua-line-history-embedded-dsl.json" "$tmp_dir/git-hotspots-lua-line-history-symlink-unavailable.json" "$tmp_dir/git-hotspots-lua-line-history-large-unavailable.json" "$tmp_dir/git-hotspots-lua-line-history-missing-unavailable.json" "$tmp_dir/git-hotspots-lua-line-history-rename-alias.json" "$tmp_dir/git-hotspots-lua-line-history-dirty-inspected.json" "$tmp_dir/git-hotspots-lua-line-history-dirty-unrelated.json" <<'PY'
 import json, sys
 success, limited, empty, invalid, generated, dynamic, metatable, embedded, symlink, large, missing, alias, other, line, line_shallow, line_partial, line_empty, line_invalid, line_generated, line_dynamic, line_metatable, line_embedded, line_symlink, line_large, line_missing, line_alias, line_dirty, line_unrelated = [json.load(open(path, encoding='utf-8')) for path in sys.argv[1:]]
@@ -1011,7 +1020,7 @@ for data in (line_symlink, line_large, line_missing):
     assert data['symbols']['provider']['failure'] == 'unavailable' and data['symbols']['items'] == [], 'unavailable Lua current file changed'
 assert line_alias['inspect']['requested_path'] == 'src/old-example.lua' and line_alias['inspect']['matched_path'] == 'src/example.lua', 'Lua line-history rename alias changed'
 assert all(row['path'] == 'src/example.lua' for row in line_alias['symbols']['items']), 'Lua line-history alias parsed requested alias'
-assert all(row['current_line_history']['failure'] == 'skipped' for row in line_dirty['symbols']['items']), 'Lua dirty inspected file did not skip line history'
+assert line_dirty == line, 'live edits changed pinned line evidence'
 assert all(row['current_line_history']['failure'] == 'ok' for row in line_unrelated['symbols']['items']), 'Lua unrelated dirty file changed line history'
 for data in (success, limited, empty, invalid, generated, dynamic, metatable, embedded, symlink, large, missing, alias, other):
     text = json.dumps(data, ensure_ascii=False)
@@ -1104,7 +1113,7 @@ grep -Fq -- '"failure": "unavailable"' "$tmp_dir/git-hotspots-typescript-line-hi
 grep -Fq -- '"matched_path": "src/example.ts"' "$tmp_dir/git-hotspots-typescript-line-history-rename-alias.json"
 printf '// dirty inspected\n' >> fixtures/typescript-symbols/src/example.ts
 "$EXE" --repo fixtures/typescript-symbols --inspect src/example.ts --symbols --symbol-line-history --format json > "$tmp_dir/git-hotspots-typescript-line-history-dirty-inspected.json"
-grep -Fq -- 'current-line Git evidence skipped: inspected file has staged or unstaged content changes' "$tmp_dir/git-hotspots-typescript-line-history-dirty-inspected.json"
+cmp "$tmp_dir/git-hotspots-typescript-line-history-success.json" "$tmp_dir/git-hotspots-typescript-line-history-dirty-inspected.json"
 git -C fixtures/typescript-symbols checkout -q -- src/example.ts
 printf '// dirty unrelated\n' >> fixtures/typescript-symbols/src/other.ts
 "$EXE" --repo fixtures/typescript-symbols --inspect src/example.ts --symbols --symbol-line-history --format json > "$tmp_dir/git-hotspots-typescript-line-history-dirty-unrelated.json"
@@ -1149,7 +1158,7 @@ assert any(row['current_line_history']['uncommitted_or_unblamable_line_count'] >
 assert all('current_line_history' in row for row in line_generated['symbols']['items'])
 assert line_alias['inspect']['requested_path'] == 'src/old-example.ts' and line_alias['inspect']['matched_path'] == 'src/example.ts'
 assert all(row['path'] == 'src/example.ts' for row in line_alias['symbols']['items'])
-assert all(row['current_line_history']['failure'] == 'skipped' for row in line_dirty['symbols']['items'])
+assert line_dirty == line_ts, 'live edits changed pinned line evidence'
 assert all(row['current_line_history']['failure'] == 'ok' for row in line_unrelated['symbols']['items'])
 for data in (ts, limited, tsx, module, common, empty, invalid, generated, symlink, large, missing, alias, other):
     text = json.dumps(data, ensure_ascii=False)
@@ -1216,7 +1225,7 @@ grep -Fq -- 'current-line Git evidence may be incomplete: repository history may
 "$EXE" --repo fixtures/rust-symbols --inspect src/old-example.rs --symbols --symbol-line-history --format json > "$tmp_dir/git-hotspots-rust-line-history-rename-alias.json"
 printf '// dirty inspected\n' >> fixtures/rust-symbols/src/example.rs
 "$EXE" --repo fixtures/rust-symbols --inspect src/example.rs --symbols --symbol-line-history --format json > "$tmp_dir/git-hotspots-rust-line-history-dirty-inspected.json"
-grep -Fq -- 'current-line Git evidence skipped: inspected file has staged or unstaged content changes' "$tmp_dir/git-hotspots-rust-line-history-dirty-inspected.json"
+cmp "$tmp_dir/git-hotspots-rust-line-history-success.json" "$tmp_dir/git-hotspots-rust-line-history-dirty-inspected.json"
 git -C fixtures/rust-symbols checkout -q -- src/example.rs
 printf '// dirty unrelated\n' >> fixtures/rust-symbols/src/other.rs
 "$EXE" --repo fixtures/rust-symbols --inspect src/example.rs --symbols --symbol-line-history --format json > "$tmp_dir/git-hotspots-rust-line-history-dirty-unrelated.json"
@@ -1259,7 +1268,7 @@ for data in (line_symlink, line_large, line_missing):
     assert data['symbols']['provider']['failure'] == 'unavailable' and data['symbols']['items'] == [], 'unavailable Rust current file changed'
 assert line_alias['inspect']['requested_path'] == 'src/old-example.rs' and line_alias['inspect']['matched_path'] == 'src/example.rs', 'Rust line-history rename alias changed'
 assert all(row['path'] == 'src/example.rs' for row in line_alias['symbols']['items']), 'Rust line-history alias parsed requested alias'
-assert all(row['current_line_history']['failure'] == 'skipped' for row in line_dirty['symbols']['items']), 'Rust dirty inspected file did not skip line history'
+assert line_dirty == line, 'live edits changed pinned line evidence'
 assert all(row['current_line_history']['failure'] == 'ok' for row in line_unrelated['symbols']['items']), 'Rust unrelated dirty file changed line history'
 for data in (success, limited, unsupported, empty, invalid, generated, macro_cfg, symlink, large, missing, alias, other):
     text = json.dumps(data, ensure_ascii=False)
@@ -1374,7 +1383,7 @@ bare=$(mktemp -d)
 git init --bare -q "$bare/repo.git"
 assert_fails_with_output bare "$EXE" --repo "$bare/repo.git"
 assert_fails_with_output invalid-since "$EXE" --repo fixtures/basic --since does-not-exist
-assert_fails_with_stderr progress-invalid-since "--since must name" "$EXE" --repo fixtures/basic --progress --since does-not-exist
+assert_fails_with_stderr progress-invalid-since "--since must resolve to an ancestor" "$EXE" --repo fixtures/basic --progress --since does-not-exist
 assert_fails_with_stderr invalid-format "--format accepts one value" "$EXE" --repo fixtures/basic --format xml
 assert_fails_with_stderr invalid-scope-missing "--scope accepts" "$EXE" --repo fixtures/basic --scope
 assert_fails_with_stderr invalid-scope-unknown "--scope accepts" "$EXE" --repo fixtures/basic --scope unknown
@@ -1641,7 +1650,7 @@ assert edge_inspect_tab['inspect']['matched_path'] == 'weird/tab\tname.txt'
 assert edge_inspect_tab['results'][0] == rows['weird/tab\tname.txt']
 assert 'glob/[literal]*.txt' in rows, 'glob-looking literal path missing'
 assert rows['gone.txt']['current_size'] is None
-assert any('deleted' in c for c in rows['gone.txt']['caveats'])
+assert 'path is absent at the integration pin' in rows['gone.txt']['caveats']
 assert any('binary' in c for c in rows['bin/blob.bin']['caveats'])
 assert any(any('large commit' in c for c in row['caveats']) for row in edge['results'])
 paths = [row['path'] for row in edge['results']]
@@ -1649,8 +1658,8 @@ assert paths.index('tie/a.txt') < paths.index('tie/b.txt')
 assert edge['analysis']['history']['commit_count'] >= 5
 
 medium = load(tmp('git-hotspots-medium.json'))
-assert medium['analysis']['history']['dirty_worktree'] is True
-assert any('dirty worktree' in c for c in medium['analysis']['caveats'])
+assert medium['analysis']['history']['dirty_worktree'] is None
+assert not any('dirty worktree' in c for c in medium['analysis']['caveats'])
 
 shallow = load(tmp('git-hotspots-shallow.json'))
 assert shallow['analysis']['history']['is_shallow'] is True
@@ -1663,6 +1672,9 @@ assert partial['analysis']['history']['auto_fetch'] is False
 for label, path in [('detached',tmp('git-hotspots-detached.json')), ('linked',tmp('git-hotspots-linked.json'))]:
     data = load(path)
     assert data['results'], label
+    hist = data['analysis']['history']
+    assert hist['integration_branch'] == 'main' and hist['head'] == basic['analysis']['history']['head'], label
+    assert hist['commit_count'] == basic['analysis']['history']['commit_count'], label
 
 basic_md = basic_md_path.read_text()
 assert '# git-hotspots report' in basic_md
@@ -1718,7 +1730,7 @@ assert 'No result evidence to show.' in include_empty_md
 edge_md = edge_md_path.read_text()
 assert 'weird/tab\\tname.txt' in edge_md
 assert 'glob/\\[literal\\]\\*.txt' in edge_md
-assert 'path is deleted or not present at HEAD' in edge_md
+assert 'path is absent at the integration pin' in edge_md
 assert 'binary or non\\-text churn unavailable for some changes' in edge_md
 edge_inspect_md = edge_inspect_md_path.read_text()
 assert 'glob/\\[literal\\]\\*.txt' in edge_inspect_md

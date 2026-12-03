@@ -17,7 +17,7 @@ const max_file_bytes: u64 = 1024 * 1024;
 const query_source = @embedFile("queries/rust-symbols.scm");
 
 const ok_caveats = [_][]const u8{
-    "current working-tree enrichment only; file-level Git evidence remains product truth",
+    "bounded syntax enrichment only; file-level Git evidence remains product truth",
     "supported subset: source-file module rows, inline or external modules, freestanding functions, impl and trait methods, structs, tuple structs, unit structs, enums, traits, consts, statics, and enum variants",
     "range convention: one-based inclusive lines; Rust names are bare syntactic identifiers",
     "provider order: module symbol first, then deterministic source order by symbol node start byte",
@@ -30,7 +30,7 @@ const unsupported_caveats = [_][]const u8{
     "no parser diagnostics or source snippets exposed",
 };
 const unavailable_caveats = [_][]const u8{
-    "current working-tree file unavailable or not a regular bounded file",
+    "pinned source absent, unavailable or not a regular bounded blob",
     "no parser diagnostics, source snippets, absolute paths, remotes, author identities, commit messages, or private repo names exposed",
 };
 const failed_caveats = [_][]const u8{
@@ -91,7 +91,7 @@ const relation_unsupported_caveats = [_][]const u8{
     "no parser diagnostics or source snippets exposed",
 };
 const relation_unavailable_caveats = [_][]const u8{
-    "relation provider unavailable or current working-tree source was not available to the bounded proof",
+    "relation provider unavailable or pinned source was not available to the bounded proof",
     "no parser diagnostics, source snippets, absolute paths, remotes, author identities, commit messages, or private repo names exposed",
 };
 const relation_oversized_caveats = [_][]const u8{
@@ -188,24 +188,13 @@ pub fn isSupportedPath(path: []const u8) bool {
     return std.mem.endsWith(u8, path, ".rs");
 }
 
-pub fn extractPath(allocator: std.mem.Allocator, io: std.Io, repo_root: []const u8, repo_relative_path: []const u8) !Extraction {
+pub fn extractSource(allocator: std.mem.Allocator, repo_relative_path: []const u8, input: ?[]const u8) !Extraction {
     try provider.validateRepoRelativePath(repo_relative_path);
     if (!isSupportedPath(repo_relative_path)) {
         return extraction(allocator, repo_relative_path, .unsupported, .unknown, .unknown, &unsupported_caveats, &.{});
     }
 
-    const source = try tree_sitter_common.readBoundedFile(allocator, io, repo_root, repo_relative_path, max_file_bytes) orelse return extraction(allocator, repo_relative_path, .unavailable, .unknown, .unknown, &unavailable_caveats, &.{});
-    defer allocator.free(source);
-
-    return extractSource(allocator, repo_relative_path, source);
-}
-
-pub fn extractSource(allocator: std.mem.Allocator, repo_relative_path: []const u8, source: []const u8) !Extraction {
-    try provider.validateRepoRelativePath(repo_relative_path);
-    if (!isSupportedPath(repo_relative_path)) {
-        return extraction(allocator, repo_relative_path, .unsupported, .unknown, .unknown, &unsupported_caveats, &.{});
-    }
-
+    const source = input orelse return extraction(allocator, repo_relative_path, .unavailable, .unknown, .unknown, &unavailable_caveats, &.{});
     const parser = c.ts_parser_new() orelse return extraction(allocator, repo_relative_path, .failed, .unknown, .low, &failed_caveats, &.{});
     defer c.ts_parser_delete(parser);
 
@@ -462,7 +451,7 @@ fn makeRelationProvider(
     confidence: provider.Confidence,
     caveats: []const []const u8,
 ) !provider.ProviderEvidence {
-    const identity = try std.fmt.allocPrint(allocator, "working-tree:{s}", .{repo_relative_path});
+    const identity = try std.fmt.allocPrint(allocator, "source:{s}", .{repo_relative_path});
     return .{
         .name = relation_provider_name,
         .kind = .relation,
@@ -1088,8 +1077,13 @@ fn expectRelationOrder(relations: []const provider.RelationCandidate) !void {
     }
 }
 
+fn readFixture(comptime name: []const u8) ![]u8 {
+    return std.Io.Dir.cwd().readFileAlloc(std.testing.io, "tests/fixtures/tree_sitter_rust_query/" ++ name, std.testing.allocator, .limited(max_file_bytes));
+}
+
 test "extract source handles supported Rust subset in source order" {
-    const source = @embedFile("../tests/fixtures/tree_sitter_rust_query/supported_subset.rs");
+    const source = try readFixture("supported_subset.rs");
+    defer std.testing.allocator.free(source);
     var result = try extractSource(std.testing.allocator, "crates/demo/src/supported_subset.rs", source);
     defer result.deinit(std.testing.allocator);
 
@@ -1097,7 +1091,7 @@ test "extract source handles supported Rust subset in source order" {
     try std.testing.expectEqualStrings(provider_name, result.provider.name);
     try std.testing.expectEqualStrings(provider_version, result.provider.version);
     try std.testing.expectEqualStrings(query_fingerprint, result.provider.config_fingerprint.?);
-    try std.testing.expectEqualStrings("working-tree:crates/demo/src/supported_subset.rs", result.provider.input.identity);
+    try std.testing.expectEqualStrings("source:crates/demo/src/supported_subset.rs", result.provider.input.identity);
     try std.testing.expectEqual(@as(usize, 21), result.symbols.len);
     try expectSymbol(result.symbols[0], "crates/demo/src/supported_subset.rs", .module, 1, 46);
     try expectSymbol(result.symbols[1], "LIMIT", .other, 3, 3);
@@ -1134,7 +1128,8 @@ test "extract source handles Rust empty generated macro cfg invalid unsupported 
     try std.testing.expectEqual(@as(usize, 1), empty.symbols.len);
     try expectSymbol(empty.symbols[0], "crates/demo/src/empty.rs", .module, 1, 1);
 
-    const generated_source = @embedFile("../tests/fixtures/tree_sitter_rust_query/generated.rs");
+    const generated_source = try readFixture("generated.rs");
+    defer std.testing.allocator.free(generated_source);
     var generated = try extractSource(std.testing.allocator, "crates/demo/src/generated.rs", generated_source);
     defer generated.deinit(std.testing.allocator);
     try std.testing.expectEqual(provider.Failure.ok, generated.provider.failure);
@@ -1142,7 +1137,8 @@ test "extract source handles Rust empty generated macro cfg invalid unsupported 
     try expectSymbol(generated.symbols[1], "Generated", .type, 3, 3);
     try expectCaveat(generated.provider.caveats, "generated-file markers are caveated only; generated-source policy is not evaluated by this provider");
 
-    const macro_cfg_source = @embedFile("../tests/fixtures/tree_sitter_rust_query/macro_cfg.rs");
+    const macro_cfg_source = try readFixture("macro_cfg.rs");
+    defer std.testing.allocator.free(macro_cfg_source);
     var macro_cfg = try extractSource(std.testing.allocator, "crates/demo/src/macro_cfg.rs", macro_cfg_source);
     defer macro_cfg.deinit(std.testing.allocator);
     try std.testing.expectEqual(provider.Failure.ok, macro_cfg.provider.failure);
@@ -1210,7 +1206,10 @@ test "extract relations emits bounded caveated Rust relation candidates" {
     try expectRelationTarget(result.candidates, .contains, "LIMIT");
     try expectRelationTarget(result.candidates, .contains, "inner");
     try expectContains(result.candidates, "inner", "Record");
-    try expectContains(result.candidates, "Record", "new");
+    // The impl is a sibling of the struct inside inner, not inside Record.
+    // Linking them would require type resolution rather than lexical containment.
+    try expectContains(result.candidates, "inner", "new");
+    try std.testing.expectError(error.ExpectedContainsRelation, expectContains(result.candidates, "Record", "new"));
     try expectRelationTarget(result.candidates, .import_include, "crate::tools::worker");
     try expectRelationTarget(result.candidates, .import_include, "external");
     try expectRelationTarget(result.candidates, .call, "top_function");

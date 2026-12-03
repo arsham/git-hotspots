@@ -23,14 +23,14 @@ def check(condition: bool, message: str) -> None:
         fail(message)
 
 readme_rows = [
-    '| Zig | `.zig` | `tree-sitter-zig` | current working-tree symbols for the matched file | current-line Git evidence for HEAD line ranges | revision-local hunk attribution through `tree-sitter-zig` when parsing succeeds | public opt-in `tree-sitter-zig-relations` syntax evidence | no packages, build graph, comptime, generated-code truth, dependencies, semantic moves, true semantic lineage, scoring, or ownership claims |',
-    '| Go | `.go` | `tree-sitter-go` | current working-tree symbols for the matched file | current-line Git evidence for HEAD line ranges | revision-local hunk attribution through `tree-sitter-go` when parsing succeeds | public opt-in `tree-sitter-go-relations` syntax evidence | no packages, modules, build tags, cgo, dependency graphs, method-set or interface semantics, true semantic lineage, scoring, or ownership claims |',
-    '| Python | `.py` | `tree-sitter-python` | current working-tree symbols for the matched file | current-line Git evidence for HEAD line ranges | revision-local hunk attribution through `tree-sitter-python` when parsing succeeds | public opt-in `tree-sitter-python-relations` syntax evidence | no imports, packages, virtual environments, dependency graphs, generated-source policy, call-graph truth, scoring, or ownership claims |',
-    '| JavaScript | `.js`, `.mjs`, `.cjs`, admitted `.jsx` | `tree-sitter-javascript` | current working-tree symbols for the matched file | current-line Git evidence for HEAD line ranges | revision-local hunk attribution through `tree-sitter-javascript` when parsing succeeds | public opt-in `tree-sitter-javascript-relations` syntax evidence | no Node, packages, workspaces, module resolution, TypeScript, TSX, dependency graphs, call-graph truth, scoring, or ownership claims |',
-    '| Lua | `.lua` | `tree-sitter-lua` | current working-tree symbols for the matched file | current-line Git evidence for HEAD line ranges | revision-local hunk attribution through `tree-sitter-lua` when parsing succeeds | public opt-in `tree-sitter-lua-relations` syntax evidence | no package, require, runtime module resolution, metatables, dynamic table keys, dependency graphs, runtime execution, scoring, or ownership claims |',
-    '| Rust | `.rs` | `tree-sitter-rust` | current working-tree symbols for the matched file | current-line Git evidence for HEAD line ranges | revision-local hunk attribution through `tree-sitter-rust` when parsing succeeds | public opt-in `tree-sitter-rust-relations` syntax evidence | no Cargo, crates, module resolution, macro expansion output, cfg feature selection, type checking, dependency graphs, call-graph truth, scoring, or ownership claims |',
-    '| TypeScript | `.ts`, `.mts`, `.cts` | `tree-sitter-typescript` | current working-tree symbols for the matched file | current-line Git evidence for HEAD line ranges | revision-local hunk attribution through `tree-sitter-typescript` when parsing succeeds | public opt-in `tree-sitter-typescript-relations` syntax evidence | no packages, workspaces, tsconfig, module resolution, type checking, dependency graphs, cache, call-graph truth, scoring, or ownership claims |',
-    '| TSX | `.tsx` | `tree-sitter-tsx` | current working-tree symbols for the matched file | current-line Git evidence for HEAD line ranges | revision-local hunk attribution through `tree-sitter-tsx` when parsing succeeds | public opt-in `tree-sitter-tsx-relations` syntax evidence | no React, DOM, packages, type analysis, dependency graphs, cache, call-graph truth, scoring, or ownership claims |',
+    '| Zig | `.zig` | `tree-sitter-zig` | current integration-tree symbols for the matched file | current-line Git evidence for pinned line ranges | revision-local hunk attribution through `tree-sitter-zig` when parsing succeeds | public opt-in `tree-sitter-zig-relations` syntax evidence | no packages, build graph, comptime, generated-code truth, dependencies, semantic moves, true semantic lineage, scoring, or ownership claims |',
+    '| Go | `.go` | `tree-sitter-go` | current integration-tree symbols for the matched file | current-line Git evidence for pinned line ranges | revision-local hunk attribution through `tree-sitter-go` when parsing succeeds | public opt-in `tree-sitter-go-relations` syntax evidence | no packages, modules, build tags, cgo, dependency graphs, method-set or interface semantics, true semantic lineage, scoring, or ownership claims |',
+    '| Python | `.py` | `tree-sitter-python` | current integration-tree symbols for the matched file | current-line Git evidence for pinned line ranges | revision-local hunk attribution through `tree-sitter-python` when parsing succeeds | public opt-in `tree-sitter-python-relations` syntax evidence | no imports, packages, virtual environments, dependency graphs, generated-source policy, call-graph truth, scoring, or ownership claims |',
+    '| JavaScript | `.js`, `.mjs`, `.cjs`, admitted `.jsx` | `tree-sitter-javascript` | current integration-tree symbols for the matched file | current-line Git evidence for pinned line ranges | revision-local hunk attribution through `tree-sitter-javascript` when parsing succeeds | public opt-in `tree-sitter-javascript-relations` syntax evidence | no Node, packages, workspaces, module resolution, TypeScript, TSX, dependency graphs, call-graph truth, scoring, or ownership claims |',
+    '| Lua | `.lua` | `tree-sitter-lua` | current integration-tree symbols for the matched file | current-line Git evidence for pinned line ranges | revision-local hunk attribution through `tree-sitter-lua` when parsing succeeds | public opt-in `tree-sitter-lua-relations` syntax evidence | no package, require, runtime module resolution, metatables, dynamic table keys, dependency graphs, runtime execution, scoring, or ownership claims |',
+    '| Rust | `.rs` | `tree-sitter-rust` | current integration-tree symbols for the matched file | current-line Git evidence for pinned line ranges | revision-local hunk attribution through `tree-sitter-rust` when parsing succeeds | public opt-in `tree-sitter-rust-relations` syntax evidence | no Cargo, crates, module resolution, macro expansion output, cfg feature selection, type checking, dependency graphs, call-graph truth, scoring, or ownership claims |',
+    '| TypeScript | `.ts`, `.mts`, `.cts` | `tree-sitter-typescript` | current integration-tree symbols for the matched file | current-line Git evidence for pinned line ranges | revision-local hunk attribution through `tree-sitter-typescript` when parsing succeeds | public opt-in `tree-sitter-typescript-relations` syntax evidence | no packages, workspaces, tsconfig, module resolution, type checking, dependency graphs, cache, call-graph truth, scoring, or ownership claims |',
+    '| TSX | `.tsx` | `tree-sitter-tsx` | current integration-tree symbols for the matched file | current-line Git evidence for pinned line ranges | revision-local hunk attribution through `tree-sitter-tsx` when parsing succeeds | public opt-in `tree-sitter-tsx-relations` syntax evidence | no React, DOM, packages, type analysis, dependency graphs, cache, call-graph truth, scoring, or ownership claims |',
     '| Unsupported current files | all other paths | unsupported fallback | provider reports `unsupported` and keeps inspected file evidence | no current-line evidence | file-level fallback only when retained by historical attribution | unsupported | no parser diagnostics, source snippets, parsed symbols, relationship support, or scoring claims |',
 ]
 def table_rows(text: str) -> set:
@@ -53,7 +53,7 @@ for row in explain_rows:
 for text, label in ((user_guide, 'user guide'), (explain, 'explain')):
     normalized_text = text.replace('`', '')
     check('Provider capability matrix' in text, f'{label} matrix heading missing')
-    check('current-line Git evidence for HEAD line ranges' in text, f'{label} current-line basis missing')
+    check('current-line Git evidence for pinned line ranges' in text, f'{label} current-line basis missing')
     check('--historical-symbols evidence' in normalized_text, f'{label} historical-symbol matrix column missing')
     check('--symbol-relationships evidence' in normalized_text, f'{label} relationship matrix column missing')
     check('public opt-in tree-sitter-zig-relations syntax evidence' in normalized_text, f'{label} Zig relationship support missing')
@@ -91,7 +91,7 @@ for needle in (
 
 for needle in (
     'Provider capability:',
-    'current working-tree symbol evidence',
+    'current integration-tree symbol evidence',
     'Other ranked current files are counted as unsupported while preserving file evidence.',
     'not true symbol history, lineage, scoring, or ownership',
     'Zig, Go, Python, JavaScript, Lua,',
@@ -143,7 +143,7 @@ for label, data, provider_name in relationship_supported:
     check(relationships['records'], f'{label} relation records unexpectedly empty')
     provider_names = {entry['provider']['name'] for entry in relationships['providers']}
     check(provider_name in provider_names, f'{label} relation provider changed: {provider_names}')
-    check(all(record['provider']['input'].startswith('working-tree:') for record in relationships['records']), f'{label} relation input provenance changed')
+    check(all(record['provider']['input'].startswith('commit:') for record in relationships['records']), f'{label} relation input provenance changed')
 
 relationship_unsupported = [
     ('Unsupported', rel_unsupported),

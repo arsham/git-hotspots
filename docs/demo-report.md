@@ -3,7 +3,11 @@
 This is a static public demo snapshot generated from this repository only. It
 shows file-level Git-history evidence for where a maintainer might inspect
 first; rows are investigation prompts, not judgements about people or source
-health.
+health. This snapshot predates integration-branch selection, so it shows the
+old report metadata. To rerun the command with the current CLI, point a local
+integration branch at the source commit in a disposable clone and set
+`git-hotspots.integrationBranch` in the clone's shared Git config. The branch
+need not be checked out. Current metadata and wording will differ.
 
 ## Snapshot metadata
 

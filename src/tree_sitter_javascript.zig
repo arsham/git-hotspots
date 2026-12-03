@@ -14,7 +14,7 @@ const max_file_bytes: u64 = 1024 * 1024;
 const query_source = @embedFile("queries/javascript-symbols.scm");
 
 const ok_caveats = [_][]const u8{
-    "current working-tree enrichment only; file-level Git evidence remains product truth",
+    "bounded syntax enrichment only; file-level Git evidence remains product truth",
     "supported subset: module roots, class declarations, function declarations, direct class methods, module-level simple bindings, and deterministic named CommonJS exports",
     "range convention: one-based inclusive lines; method names are bare property identifiers",
     "provider order: module symbol first, then deterministic source order by symbol node start byte",
@@ -27,7 +27,7 @@ const unsupported_caveats = [_][]const u8{
     "no parser diagnostics or source snippets exposed",
 };
 const unavailable_caveats = [_][]const u8{
-    "current working-tree file unavailable or not a regular bounded file",
+    "pinned source absent, unavailable or not a regular bounded blob",
     "no parser diagnostics, source snippets, absolute paths, remotes, author identities, commit messages, or private repo names exposed",
 };
 const failed_caveats = [_][]const u8{
@@ -79,7 +79,7 @@ const relation_unsupported_caveats = [_][]const u8{
     "no parser diagnostics or source snippets exposed",
 };
 const relation_unavailable_caveats = [_][]const u8{
-    "relation provider unavailable or current working-tree source was not available to the bounded proof",
+    "relation provider unavailable or pinned source was not available to the bounded proof",
     "no parser diagnostics, source snippets, absolute paths, remotes, author identities, commit messages, or private repo names exposed",
 };
 const relation_oversized_caveats = [_][]const u8{
@@ -166,24 +166,13 @@ pub fn isSupportedJavaScriptPath(path: []const u8) bool {
         std.mem.endsWith(u8, path, ".jsx");
 }
 
-pub fn extractPath(allocator: std.mem.Allocator, io: std.Io, repo_root: []const u8, repo_relative_path: []const u8) !Extraction {
+pub fn extractSource(allocator: std.mem.Allocator, repo_relative_path: []const u8, input: ?[]const u8) !Extraction {
     try provider.validateRepoRelativePath(repo_relative_path);
     if (!isSupportedJavaScriptPath(repo_relative_path)) {
         return extraction(allocator, repo_relative_path, .unsupported, .unknown, .unknown, &unsupported_caveats, &.{});
     }
 
-    const source = try tree_sitter_common.readBoundedFile(allocator, io, repo_root, repo_relative_path, max_file_bytes) orelse return extraction(allocator, repo_relative_path, .unavailable, .unknown, .unknown, &unavailable_caveats, &.{});
-    defer allocator.free(source);
-
-    return extractSource(allocator, repo_relative_path, source);
-}
-
-pub fn extractSource(allocator: std.mem.Allocator, repo_relative_path: []const u8, source: []const u8) !Extraction {
-    try provider.validateRepoRelativePath(repo_relative_path);
-    if (!isSupportedJavaScriptPath(repo_relative_path)) {
-        return extraction(allocator, repo_relative_path, .unsupported, .unknown, .unknown, &unsupported_caveats, &.{});
-    }
-
+    const source = input orelse return extraction(allocator, repo_relative_path, .unavailable, .unknown, .unknown, &unavailable_caveats, &.{});
     const parser = c.ts_parser_new() orelse return extraction(allocator, repo_relative_path, .failed, .unknown, .low, &failed_caveats, &.{});
     defer c.ts_parser_delete(parser);
 
@@ -404,7 +393,7 @@ fn makeRelationProvider(
     confidence: provider.Confidence,
     caveats: []const []const u8,
 ) !provider.ProviderEvidence {
-    const identity = try std.fmt.allocPrint(allocator, "working-tree:{s}", .{repo_relative_path});
+    const identity = try std.fmt.allocPrint(allocator, "source:{s}", .{repo_relative_path});
     return .{
         .name = relation_provider_name,
         .kind = .relation,

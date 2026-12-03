@@ -13,7 +13,9 @@ pub fn renderMarkdown(allocator: std.mem.Allocator, writer: anytype, analysis: m
 
     try writer.writeAll("## Run summary\n\n");
     try writer.print("- Tool: git-hotspots {s}\n", .{version.value});
-    try writer.writeAll("- Head commit: ");
+    try writer.writeAll("- Integration branch: ");
+    try fmt.markdownText(writer, analysis.history.integration_branch);
+    try writer.writeAll("\n- Head commit (pinned): ");
     try fmt.markdownText(writer, analysis.history.head);
     try writer.writeByte('\n');
     try writer.writeAll("- Range: ");
@@ -22,7 +24,7 @@ pub fn renderMarkdown(allocator: std.mem.Allocator, writer: anytype, analysis: m
     try writer.print("- Commit count: {d}\n", .{analysis.history.commit_count});
     try writer.print("- Shallow history: {}\n", .{analysis.history.is_shallow});
     try writer.print("- Partial history: {}\n", .{analysis.history.is_partial});
-    try writer.print("- Dirty worktree: {}\n", .{analysis.history.dirty_worktree});
+    try writer.writeAll("- Worktree status: not checked\n");
     try writer.writeAll("- Auto fetch: false\n");
     try writer.writeAll("- Paths: repo-relative\n\n");
 
@@ -112,7 +114,7 @@ pub fn renderMarkdown(allocator: std.mem.Allocator, writer: anytype, analysis: m
         try writer.print("- Changes: {d}\n", .{row.change_count});
         try writer.print("- Additions: {d}\n", .{row.additions});
         try writer.print("- Deletions: {d}\n", .{row.deletions});
-        try writer.print("- Current size: ", .{});
+        try writer.print("- Pinned regular blob size (bytes): ", .{});
         if (row.current_size) |size| try writer.print("{d}", .{size}) else try writer.writeAll("None");
         try writer.writeByte('\n');
         try writer.writeAll("- Confidence: ");
@@ -292,7 +294,7 @@ fn renderProjectSymbolReportMarkdown(allocator: std.mem.Allocator, writer: anyty
     const total = project_symbols.totalSymbols();
     const shown_total = @min(total, display.limit);
     try writer.writeAll("## Project symbols\n\n");
-    try writer.writeAll("Symbols are opt-in current working-tree enrichment for retained ranked file hotspots only. They do not change score, file order, lineage, confidence, or file-level Git evidence.\n\n");
+    try writer.writeAll("Symbols are opt-in current integration-tree enrichment for retained ranked file hotspots only. They do not change score, file order, lineage, confidence, or file-level Git evidence.\n\n");
     try writer.print("- Files with supported provider reports: {d}\n- Total symbols: {d}\n- Shown symbols: {d}\n- Omitted symbols: {d}\n- Human display limit: {d} ({s})\n", .{ project_symbols.files.len, total, shown_total, total - shown_total, display.limit, if (display.explicit_limit) "explicit" else "default" });
     try writer.print("- Unsupported ranked files: {d}\n- Unavailable ranked files: {d}\n- Provider failures: {d}\n- Provider skipped: {d}\n", .{ project_symbols.unsupported_count, project_symbols.unavailable_count, project_symbols.failed_count, project_symbols.skipped_count });
     try writer.writeAll("- Sort basis: parent file rank, then current-line Git evidence/provider order\n\n");
@@ -339,7 +341,7 @@ fn renderProjectSymbolReportMarkdown(allocator: std.mem.Allocator, writer: anyty
 fn renderSymbolReportMarkdown(allocator: std.mem.Allocator, writer: anytype, symbols: model.SymbolReport, display: model.SymbolDisplay) !void {
     const summary = report_symbols.displaySummary(symbols, display);
     try writer.writeAll("## Symbols\n\n");
-    try writer.writeAll("Symbols are opt-in current working-tree enrichment only. They do not change score, file order, lineage, confidence, or file-level Git evidence.\n\n");
+    try writer.writeAll("Symbols are opt-in current integration-tree enrichment only. They do not change score, file order, lineage, confidence, or file-level Git evidence.\n\n");
     try writer.writeAll("- Provider: ");
     try fmt.markdownText(writer, symbols.provider.name);
     try writer.writeByte('\n');

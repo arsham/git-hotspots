@@ -31,14 +31,19 @@ For task-specific detail:
   `tools/check-settings-facts.py` checks those facts against schemas, help and
   the manual. Settings integration compares schema path constraints with
   executable validation on accepted and rejected values.
-- `src/git.zig` is the public local file-history analysis facade.
+- `src/git_investigation.zig` selects the branch, resolves immutable history
+  bounds, and prepares the local-only Git environment. `src/git_metadata_context.zig`
+  provides an unregistered bare metadata view for committed Git commands.
+  `src/repo_context.zig` binds discovery and live inputs to the caller. `src/git.zig` is the
+  local file-history analysis facade.
 - `src/modules.zig` owns `--modules` and `--module NAME`: settings validation,
   historical-path tallies, inspect-link checks and both module report formats.
   It shares the bounded Git streaming transport in `src/git_log.zig`, not the
   ordinary file rank or its rename-text parser for module counting.
 - `src/git_history.zig`, `src/git_log.zig`, `src/git_path.zig`, and related
   modules own deterministic Git-history collection and path handling.
-- `src/scoring.zig` owns deterministic ranking and confidence rules.
+- `src/pinned_tree.zig` owns request-wide tree metadata and bounded, verified
+  regular-blob reads. `src/scoring.zig` owns ranking and confidence rules.
 - `src/provider.zig` owns provider evidence contracts and current-only plus
   revision-local symbol semantics.
 - `src/provider_selection.zig` chooses bounded symbol providers for retained
@@ -90,6 +95,55 @@ hooks, or packaging work as part of a docs/help-only change.
 
 ## Report and provider boundaries
 
+One investigation carries the selected local branch, full object ID and optional
+full-ID range through timestamps, file and module history, module inspect-link
+replay and batch recovery. Never resolve the integration ref again within a
+run. Shared selection reads only the repository's common `config` file without
+following includes. Discovery and rechecks clear caller Git repository
+redirects; injected command-line Git config is not used for discovery.
+`--since` accepts local tags, unambiguous object IDs and
+integration aliases, not other local heads. Its lower bound must be a provable
+ancestor. A private temporary directory supplies a detached placeholder `HEAD`
+and `commondir` for all committed Git commands. Git reads the real shared
+objects, refs, shallow boundary and repository-wide config without loading any
+checkout's `config.worktree` or `includeIf.onbranch`. Committed producers run
+from the shared Git directory, not from any checkout, so relative Git options
+are resolved from the same directory. `src/repo_policy.zig` bounds the Git
+worktree registry and checks canonical paths. Effective Git config origins,
+`diff.orderFile`, and shared attributes cannot point into a registered
+checkout, except for legitimate shared Git metadata. Worktrees inside Git
+metadata are rejected so this exception cannot cover a checkout. User settings
+must be outside all those roots, including Git metadata. For effective policy
+files, the verifier checks each path component. It permits one external
+symbolic link to a directory and checks its target component by component,
+including parent-directory steps, then checks the remaining path. The entire
+route must stay outside protected roots and cannot use the metadata exception.
+A final canonical location alone would miss a traversal into and out of a
+checkout. When Git cannot identify the primary checkout of a separately
+located Git directory from a linked caller,
+the command declines. This policy assumes stable paths and trusted local Git
+and operator configuration, not defence against a concurrent same-UID actor.
+
+Committed diffs use the integration tree for `.gitattributes`, not the caller's
+files or index. System and user attribute files are disabled for these diffs;
+repository-shared `info/attributes` can still apply. Replace refs and grafts
+do not alter the committed walk. Git transport is denied even if an older Git
+starts a prohibited lazy-fetch child. The temporary metadata parent and its
+ancestors must be trusted; a crash can leave private files to remove locally.
+One bounded tree index supplies project settings, mappings and metadata for
+file rows, and selects regular blob inputs for current providers. An absent
+entry, an unavailable object and a non-regular entry are not interchangeable.
+A failed or over-bound enumeration emits no partial report (50 MiB of tree
+metadata and 200,000 entries maximum). User settings, environment and CLI
+remain operator controls. See the [JSON compatibility notes](user-guide.md#json-compatibility-current-means-pinned)
+for the migration of status, size and provenance fields. File ranking and
+inspect now emit schema `"2"` because the v1 status boolean became `null`.
+`definition_at` also adds a string `commit_id` and nullable string `blob_id`.
+Module list and detail retain their v1 JSON structure. Both formats use
+lossless byte arrays for non-UTF-8 Git names; v2 applies that encoding also to
+aliases, co-changes and path-bearing provider fields. Tests must dispatch by
+report kind and version rather than applying the v1 file decoder to v2.
+
 File-level local Git-history evidence is the product truth. Provider output is
 optional current-file enrichment for ranked files with `--symbols`, optional
 current-line evidence with `--symbol-line-history`, optional historical hunk
@@ -134,8 +188,8 @@ The current public matrix is:
 
 Public docs should present file, current-symbol, current-line, historical-symbol,
 and relationship evidence as complementary local investigation prompts. A safe
-workflow is: file hotspots choose candidates, current symbols describe the HEAD
-shape, current-line evidence adds Git context for current ranges, historical
+workflow is: file hotspots choose candidates, current symbols describe the
+pinned shape, explicit Git blame adds context for those same ranges, historical
 symbols attribute changed hunks with revision-local fallback, and relationships
 suggest bounded syntax-adjacent code to inspect. Do not describe any provider
 layer as changing ranking, replacing file evidence, proving dependencies or
@@ -169,26 +223,33 @@ not require or start Pyright. To require the real isolated proof as well:
 ```sh
 zig build
 python3 tests/python-definition.py zig-out/bin/git-hotspots --require-pyright
+python3 tests/pinned-investigation.py zig-out/bin/git-hotspots --require-pyright
 ```
 
 The required proof sends only synthetic Python. It checks different shadowed
-bindings in one document, Unicode offsets, disagreement with the syntax
-candidate list, provider absence, and report parity. Test-only mount namespaces
+bindings in one pinned document, Unicode offsets, disagreement with the syntax
+candidate list, an unbound call, provider absence, and report parity in the
+presence of unrelated caller bytes. The pinned investigation proof requires a
+resolved response with matching ranges and blob digest from integration,
+topic, detached and subdirectory callers. Its default validation is syntax-only. Test-only mount namespaces
 also exercise the actual CLI supervisor with a TERM-ignoring adapter and
 worker on a deadline and on oversized adapter output, and with the parent
 exiting during discovery. A separate Bubblewrap probe verifies that launcher
 exit terminates a server and its worker. No real checkout source is sent in
 these checks.
 
-The optional adapter runs fixed `/usr/bin/python3` in isolated mode, with an
+The optional adapter resolves fixed `/usr/bin/python3` to an installed
+interpreter outside every registered worktree and the repository's Git
+metadata before launching isolated mode with an
 empty environment and neutral working directory. The server requires an
 installed `/usr/bin/bwrap`, `/usr/bin/node`, and a compatible glibc Node
 runtime (x86_64 or AArch64). It recognises the `pyright` npm package in
 `/usr/lib/node_modules` or `/usr/local/lib/node_modules`, or under the calling
 local account's `.cache/nvim/mason/packages/pyright/node_modules`. These are
 trusted, stable installations, not project dependencies or user-selected
-commands. Unrecognised layouts, including a runtime requiring other system
-data, can fail closed.
+commands. Resolved runtime files and package mount roots must not overlap any
+of those worktrees or metadata directories. Unrecognised layouts, including
+a runtime requiring other system data, can fail closed.
 
 The adapter launches Bubblewrap with separate network, IPC, process and mount
 namespaces, a private home and temp directory, no inherited env, and only
@@ -242,12 +303,22 @@ scratch=$(mktemp -d)
 python3 tests/module-investigation.py zig-out/bin/git-hotspots "$scratch"
 ```
 
-The test generates pinned commits, checks line deltas with Git, compares table
-and JSON evidence, drills via returned identifiers and covers a shallow clone.
-The validation smoke uses a disposable local clone of this repository's
-committed history so untracked project settings do not affect the gate.
-Set `MODULE_BASELINE_EXE` to a baseline executable to compare the pinned
-fixture's ordinary file JSON byte-for-byte with and without saved settings.
+The test commits the saved mapping to its integration branch, checks line
+deltas with Git, compares table and JSON evidence, drills via returned
+identifiers and covers a shallow clone. The validation smoke uses a disposable
+local clone of this repository's committed history. Set `MODULE_BASELINE_EXE`
+to compare the fixture's ordinary file JSON with an older executable; the
+comparison allows the added `integration_branch`. For a file v1 baseline,
+it checks `dirty_worktree: false` against the clean fixture before comparing
+shared evidence with file v2, whose status is `null`.
+
+`tests/pinned-paths.py` compares ordinary and module-link reports against native
+Git rename and blob evidence in SHA-1 and SHA-256 fixtures.
+`tests/pinned-investigation.py` verifies matching file, module and provider
+evidence from integration, dirty topic, detached and subdirectory callers. It
+compares provenance, counts and last-touch commits to native Git and checks a
+ref advance,
+missing objects, non-regular inputs and settings bounds.
 To provide a separate fixture for a help-only investigation, run
 `sh tests/fixtures/module-repo.sh PATH` with a new destination directory.
 
@@ -256,8 +327,9 @@ To provide a separate fixture for a help-only investigation, run
 `tools/history-baseline.py` measures the full project-scope history report with
 its displayed ranking bounded to ten files, followed by `--inspect` of the first
 returned file. Both use JSON, progress and new processes, without optional
-providers or an application cache. The tool checks the clean, complete input
-and its full HEAD before and after every sample. It compares SHA-256 digests of
+providers or an application cache. The tool requires a clean, complete checkout
+of the full pin, checks it before and after each sample, and verifies that the
+reported integration pin matches. It compares SHA-256 digests of
 complete output bytes within each series; a private oracle checks across series.
 The oracle contains a commit ID and output digests: keep it in private scratch,
 never publish it. A changed input or report fails the comparison. Do not use
@@ -265,15 +337,13 @@ never publish it. A changed input or report fails the comparison. Do not use
 
 Use an isolated ReleaseFast build and clean disposable clones, not a live source
 worktree. The following is an optional small public fixture exercise, not a
-large-history performance proxy. The generator's untracked mapping is removed
-because this benchmark measures file reports, not module reports:
+large-history performance proxy:
 
 ```sh
 zig build -Doptimize=ReleaseFast
 scratch=$(mktemp -d)
 sh tests/fixtures/module-repo.sh "$scratch/repo"
-rm "$scratch/repo/.git-hotspots.json"
-pin=ab77efede092bfd831420cd431a8c66627cc1285
+pin=fe5e9425995cad3566ed7fff9d93a29dae9bee33
 python3 tools/history-baseline.py --exe zig-out/bin/git-hotspots \
   --repo "$scratch/repo" --pin "$pin" --write-oracle "$scratch/oracle.json"
 python3 tools/history-baseline.py --exe zig-out/bin/git-hotspots \
@@ -282,8 +352,9 @@ python3 tests/history-baseline.py zig-out/bin/git-hotspots
 ```
 
 For real histories, clone locally with hooks disabled and no hardlinks, pin a
-full commit in each disposable clone, and ensure neither clone is shallow,
-partial, dirty or configured with project settings. Use the same executable,
+full commit in each disposable clone, and choose a local integration branch
+at that pin in each clone. Ensure neither clone is shallow, partial, dirty or
+configured with project settings. Use the same executable,
 settings, scope and output mode for comparisons. Disable lazy fetching and
 network protocols; do not run tools in the source repositories. Keep clone
 paths, private pins, oracles and raw output out of retained evidence. The
@@ -335,20 +406,23 @@ checks against the private oracle.
 #### Bounded uncached inspection
 
 Large ordinary `--inspect` requests can use an ordered batch producer on Linux.
-Git enumerates the pinned walk and produces the same numstat evidence in
-256-commit batches. Up to four workers run at once, limited by CPU affinity and
+Git enumerates the pinned walk and produces the same NUL-delimited numstat
+frames in 256-commit batches. Serial and batched parsing preserve literal
+arrow names, raw bytes and separate old/new rename endpoints. Up to four workers run at once, limited by CPU affinity and
 visible cgroup v2 quota. A batch is limited to 512 KiB and the whole tentative
 stream to 4 MiB. Discovery and rechecking each have a 600 ms budget inside the
-attempt's eight-second deadline. External attribute checks precede worktree
-path enumeration. Nothing is fed to the parser until all batches pass order,
-byte and repository checks. A failed attempt discards its output and starts a
-new serial scan without fetching, using the same verified checkout as settings
-resolution.
+attempt's eight-second deadline. Eligibility checks the committed Git
+configuration and repository graph, without probing the caller's branch,
+status, index or attributes. Batch and serial use the same pinned attribute
+source. Nothing reaches the parser until all batches pass order, byte and
+committed-context checks. A failed attempt discards its output and starts a
+serial scan with the original pin and bounds, without fetching or resolving
+the branch again.
 
-This is intentionally limited to clean, ordinary inspections from the root of
-an eligible Linux checkout. File reports, revision ranges, modules, optional
-providers, histories below 1,024 commits, and repositories with unrecognised
-Git configuration, attributes or graph overrides stay serial. There is no
+This is limited to eligible ordinary inspections on Linux. File reports,
+revision ranges, modules, optional providers, histories below 1,024 commits,
+and repositories with unrecognised Git configuration or graph overrides stay
+serial. There is no
 cache or user setting, and users do not need to change their Git configuration.
 
 ```sh
@@ -357,8 +431,9 @@ python3 tests/inspect-batches.py zig-out/bin/git-hotspots --deadline
 ```
 
 This local fixture exercises both producers, verifies table, Markdown and JSON
-byte equality, and checks failure, bounds and reaping without needing private
-history. To compare builds on the pinned real inputs, use the same public
+byte equality, and checks ref moves, failure, bounds and reaping without needing
+private history. `tests/integration-branch.py` independently checks selection,
+worktree views, attributes, range resolution, and moves between Git operations. To compare builds on the pinned real inputs, use the same public
 version in ReleaseFast build artefacts so the report's tool version does not
 mask evidence equality. Warm both executables, then alternate order within
 matched pairs and reverse the starting order for the second series. Time
@@ -423,7 +498,7 @@ summary for these named lanes:
 
 - `FILE_HOTSPOTS`: baseline Git-history hotspot analysis over the medium
   fixture.
-- `CURRENT_SYMBOLS`: current working-tree symbol enrichment over a fixed Python
+- `CURRENT_SYMBOLS`: current integration-tree symbol enrichment over a fixed Python
   fixture file.
 - `HISTORICAL_SYMBOLS`: revision-local historical symbol attribution over the
   Zig symbols fixture.

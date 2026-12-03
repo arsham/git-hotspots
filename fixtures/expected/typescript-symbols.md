@@ -5,12 +5,13 @@ File-level Git-history investigation prompts, not bug predictions or code-qualit
 ## Run summary
 
 - Tool: git-hotspots 0.1.0-alpha.5
-- Head commit: 0ad0fc9324566103938191cf69e66f8b13cd54c3
+- Integration branch: main
+- Head commit (pinned): 0ad0fc9324566103938191cf69e66f8b13cd54c3
 - Range: None
 - Commit count: 2
 - Shallow history: false
 - Partial history: false
-- Dirty worktree: false
+- Worktree status: not checked
 - Auto fetch: false
 - Paths: repo-relative
 
@@ -33,7 +34,7 @@ File-level Git-history investigation prompts, not bug predictions or code-qualit
 
 ## Symbols
 
-Symbols are opt-in current working-tree enrichment only. They do not change score, file order, lineage, confidence, or file-level Git evidence.
+Symbols are opt-in current integration-tree enrichment only. They do not change score, file order, lineage, confidence, or file-level Git evidence.
 
 - Provider: tree\-sitter\-typescript
 - State: current-only
@@ -46,7 +47,7 @@ Symbols are opt-in current working-tree enrichment only. They do not change scor
 - Human display limit: 25 (default)
 - Sort basis: shown first by provider order
 - Caveats:
-  - current working\-tree enrichment only; file\-level Git evidence remains product truth
+  - bounded syntax enrichment only; file\-level Git evidence remains product truth
   - supported subset: module roots, class declarations, function declarations, direct class methods, module\-level simple bindings, interfaces, type aliases, enums, namespaces, and deterministic TSX component\-shaped bindings
   - range convention: one\-based inclusive lines; method names are bare property identifiers
   - provider order: module symbol first, then deterministic source order by symbol node start byte
@@ -89,7 +90,7 @@ Symbols are opt-in current working-tree enrichment only. They do not change scor
 - Changes: 2
 - Additions: 30
 - Deletions: 0
-- Current size: 579
+- Pinned regular blob size (bytes): 579
 - Confidence: medium
 - Last commit: 0ad0fc932456
 - Lineage: Git rename edges only; no copy, split, merge, symbol, or semantic move tracking

@@ -5,12 +5,13 @@ File-level Git-history investigation prompts, not bug predictions or code-qualit
 ## Run summary
 
 - Tool: git-hotspots 0.1.0-alpha.5
-- Head commit: 5fcc64c39359f84831609a0cbcffaa114938f572
+- Integration branch: main
+- Head commit (pinned): 5fcc64c39359f84831609a0cbcffaa114938f572
 - Range: None
 - Commit count: 2
 - Shallow history: false
 - Partial history: false
-- Dirty worktree: false
+- Worktree status: not checked
 - Auto fetch: false
 - Paths: repo-relative
 
@@ -33,7 +34,7 @@ File-level Git-history investigation prompts, not bug predictions or code-qualit
 
 ## Symbols
 
-Symbols are opt-in current working-tree enrichment only. They do not change score, file order, lineage, confidence, or file-level Git evidence.
+Symbols are opt-in current integration-tree enrichment only. They do not change score, file order, lineage, confidence, or file-level Git evidence.
 
 - Provider: tree\-sitter\-lua
 - State: current-only
@@ -46,7 +47,7 @@ Symbols are opt-in current working-tree enrichment only. They do not change scor
 - Human display limit: 3 (explicit)
 - Sort basis: shown first by provider order
 - Caveats:
-  - current working\-tree enrichment only; file\-level Git evidence remains product truth
+  - bounded syntax enrichment only; file\-level Git evidence remains product truth
   - supported subset: module roots, function declarations, colon methods, module\-level local/global function assignments, module\-level locals, stable table constructor fields, and stable dot table function assignments
   - range convention: one\-based inclusive lines; qualified Lua names and method names are bare terminal identifiers
   - provider order: module symbol first, then deterministic source order by symbol node start byte
@@ -77,7 +78,7 @@ Symbols are opt-in current working-tree enrichment only. They do not change scor
 - Changes: 2
 - Additions: 32
 - Deletions: 0
-- Current size: 554
+- Pinned regular blob size (bytes): 554
 - Confidence: medium
 - Last commit: 5fcc64c39359
 - Lineage: Git rename edges only; no copy, split, merge, symbol, or semantic move tracking

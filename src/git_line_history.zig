@@ -1,7 +1,7 @@
 const std = @import("std");
 const provider = @import("provider.zig");
 const model = @import("model.zig");
-const git_runner = @import("git_runner.zig");
+const Investigation = @import("git_investigation.zig").Investigation;
 
 const BlameRange = struct {
     commit: []const u8,
@@ -14,53 +14,42 @@ const LineTouch = struct { commit: []const u8, timestamp: ?i64 };
 
 const CommitTouch = struct { commit: []const u8, timestamp: ?i64 };
 
-pub fn attachCurrentLineHistory(allocator: std.mem.Allocator, io: std.Io, analysis: *model.Analysis) !void {
+pub fn attachCurrentLineHistory(allocator: std.mem.Allocator, io: std.Io, investigation: *const Investigation, analysis: *model.Analysis) !void {
     if (analysis.inspect) |inspect| {
         if (analysis.symbol_report == null) return;
-        try attachCurrentLineHistoryForPath(allocator, io, analysis, inspect.matched_path, analysis.symbol_report.?.symbols, "inspected file");
+        try attachCurrentLineHistoryForPath(allocator, io, investigation, analysis, inspect.matched_path, analysis.symbol_report.?.symbols);
     } else if (analysis.project_symbol_report) |project_symbols| {
         for (project_symbols.files) |file| {
-            try attachCurrentLineHistoryForPath(allocator, io, analysis, file.file_path, file.symbols, "ranked file");
+            try attachCurrentLineHistoryForPath(allocator, io, investigation, analysis, file.file_path, file.symbols);
         }
     }
 }
 
-fn attachCurrentLineHistoryForPath(allocator: std.mem.Allocator, io: std.Io, analysis: *model.Analysis, path: []const u8, symbols: []provider.CurrentSymbolEvidence, file_label: []const u8) !void {
+fn attachCurrentLineHistoryForPath(allocator: std.mem.Allocator, io: std.Io, investigation: *const Investigation, analysis: *model.Analysis, path: []const u8, symbols: []provider.CurrentSymbolEvidence) !void {
     if (symbols.len == 0) return;
     if (!symbolsHaveValidLineRanges(symbols)) {
         try attachFailureLineHistory(allocator, symbols, .unknown, .skipped, .low, &.{"current-line Git evidence skipped: no valid current symbol line ranges"});
         return;
     }
 
-    const dirty_out = git_runner.runGitOk(allocator, io, analysis.repo_root, &.{ "status", "--porcelain", "--", path }) catch {
-        try attachFailureLineHistoryFmt(allocator, symbols, .unknown, .failed, .low, "current-line Git evidence unavailable: could not check {s} status", .{file_label});
-        return;
-    };
-    const inspected_dirty = std.mem.trim(u8, dirty_out, "\r\n ").len != 0;
-    allocator.free(dirty_out);
-    if (inspected_dirty) {
-        try attachFailureLineHistoryFmt(allocator, symbols, .unknown, .skipped, .low, "current-line Git evidence skipped: {s} has staged or unstaged content changes", .{file_label});
-        return;
-    }
-
-    const rr = git_runner.runGit(allocator, io, analysis.repo_root, &.{ "blame", "--incremental", "--", path }) catch {
+    // The syntax ranges and explicit blame revision share the integration pin.
+    const rr = investigation.committed().run(allocator, io, &.{ investigation.attr_source, "-c", Investigation.attrs_config, "-c", "blame.ignoreRevsFile=", "--literal-pathspecs", "blame", "--no-textconv", "--incremental", investigation.head, "--", path }) catch |err| {
+        switch (err) {
+            error.OutOfMemory, error.Canceled => return err,
+            else => {},
+        }
         try attachFailureLineHistory(allocator, symbols, .unknown, .failed, .low, &.{"current-line Git evidence unavailable: local evidence command failed"});
         return;
     };
     defer allocator.free(rr.stdout);
     defer allocator.free(rr.stderr);
-    switch (rr.term) {
-        .exited => |code| if (code != 0) {
-            try attachFailureLineHistory(allocator, symbols, .unknown, .failed, .low, &.{"current-line Git evidence unavailable: local evidence command failed"});
-            return;
-        },
-        else => {
-            try attachFailureLineHistory(allocator, symbols, .unknown, .failed, .low, &.{"current-line Git evidence unavailable: local evidence command failed"});
-            return;
-        },
+    if (!rr.term.success()) {
+        try attachFailureLineHistory(allocator, symbols, .unknown, .failed, .low, &.{"current-line Git evidence unavailable: local evidence command failed"});
+        return;
     }
 
-    var ranges = parseIncrementalBlame(allocator, rr.stdout) catch {
+    var ranges = parseIncrementalBlame(allocator, rr.stdout) catch |err| {
+        if (err == error.OutOfMemory) return err;
         try attachFailureLineHistory(allocator, symbols, .unknown, .failed, .low, &.{"current-line Git evidence unavailable: local evidence output could not be parsed safely"});
         return;
     };
@@ -84,12 +73,6 @@ fn attachFailureLineHistory(allocator: std.mem.Allocator, symbols: []provider.Cu
             .caveats = try dupeStringList(allocator, caveats),
         };
     }
-}
-
-fn attachFailureLineHistoryFmt(allocator: std.mem.Allocator, symbols: []provider.CurrentSymbolEvidence, freshness: provider.Freshness, failure: provider.Failure, confidence: provider.Confidence, comptime template: []const u8, args: anytype) !void {
-    const caveat = try std.fmt.allocPrint(allocator, template, args);
-    defer allocator.free(caveat);
-    try attachFailureLineHistory(allocator, symbols, freshness, failure, confidence, &.{caveat});
 }
 
 fn addCaveat(allocator: std.mem.Allocator, list: *std.array_list.Managed([]const u8), text: []const u8) !void {

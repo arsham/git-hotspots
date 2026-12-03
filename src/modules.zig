@@ -3,7 +3,9 @@ const model = @import("model.zig");
 const git = @import("git.zig");
 const git_log = @import("git_log.zig");
 const git_path = @import("git_path.zig");
-const git_runner = @import("git_runner.zig");
+const Investigation = @import("git_investigation.zig").Investigation;
+const Tree = @import("pinned_tree.zig").Tree;
+pub const max_settings_bytes = 1024 * 1024;
 const cli = @import("cli.zig");
 const fmt = @import("report_format.zig");
 const eql = std.mem.eql;
@@ -83,14 +85,17 @@ fn validLabel(value: []const u8) bool {
     return true;
 }
 
-fn load(a: std.mem.Allocator, io: std.Io, root: []const u8) !Mapping {
-    const path = try std.fs.path.join(a, &.{ root, ".git-hotspots.json" });
-    const text = std.Io.Dir.cwd().readFileAlloc(io, path, a, .limited(1024 * 1024)) catch |err| switch (err) {
-        error.FileNotFound => return error.ModuleSettingsMissing,
-        error.StreamTooLong => return error.ModuleSettingsTooLarge,
-        error.OutOfMemory => return err,
+fn load(a: std.mem.Allocator, tree: *const Tree) !Mapping {
+    const path = ".git-hotspots.json";
+    const entry = tree.lookup(path) orelse return error.ModuleSettingsMissing;
+    if (entry.kind != .regular) return error.ModuleSettingsNotRegular;
+    if (entry.size) |size| {
+        if (size > max_settings_bytes) return error.ModuleSettingsTooLarge;
+    }
+    const text = tree.readRegular(a, path, max_settings_bytes) catch |err| switch (err) {
+        error.OutOfMemory, error.Canceled => return err,
         else => return error.ModuleSettingsUnreadable,
-    };
+    } orelse return error.ModuleSettingsUnreadable;
     const value = std.json.parseFromSliceLeaky(std.json.Value, a, text, .{}) catch |err| switch (err) {
         error.OutOfMemory => return err,
         else => return error.InvalidModuleSettings,
@@ -354,17 +359,16 @@ fn inspectLink(p: *const Parser, historical: []const u8, files: std.StringHashMa
     return argument;
 }
 
-fn populateLinks(p: *const Parser, io: std.Io, rows: []Row, head: []const u8, base: ?[]const u8) !void {
+fn populateLinks(p: *const Parser, io: std.Io, rows: []Row, investigation: *const Investigation, tree: *const Tree) !void {
     var cfg = p.cfg;
     cfg.modules = null;
-    cfg.since = base;
     cfg.limit = p.bounds.max_changed_file_rows;
-    var files = git.analyzeForInspectLinks(p.a, io, cfg, head) catch |err| switch (err) {
+    var files = git.analyzeForInspectLinks(p.a, io, cfg, investigation, tree) catch |err| switch (err) {
         error.GitFailed, error.InvalidCharacter, error.Overflow => return,
         else => return err,
     };
     defer files.deinit();
-    if (!eql(u8, files.history.head, head) or files.history.commit_count != p.commits) return;
+    if (files.history.commit_count != p.commits) return;
     var paths = std.StringHashMap(*const model.Result).init(p.a);
     var ambiguous = std.StringHashMap(void).init(p.a);
     for (files.results) |*row| {
@@ -389,6 +393,7 @@ const Output = struct {
     directories: ?[]const []const u8,
     history: struct {
         head: []const u8,
+        integration_branch: []const u8,
         range: ?[]const u8,
         commit_count: usize,
         is_shallow: bool,
@@ -408,20 +413,12 @@ const Output = struct {
     caveats: []const []const u8,
 };
 
-pub fn run(gpa: std.mem.Allocator, io: std.Io, cfg: model.Config, project_mapping: ?Mapping, writer: *std.Io.Writer, progress: ?*std.Io.Writer) !void {
+pub fn run(gpa: std.mem.Allocator, io: std.Io, cfg: model.Config, investigation: *const Investigation, tree: *const Tree, project_mapping: ?Mapping, writer: *std.Io.Writer, progress: ?*std.Io.Writer) !void {
     var arena = std.heap.ArenaAllocator.init(gpa);
     defer arena.deinit();
     const a = arena.allocator();
-    const root = if (cfg.resolved_root) |resolved| resolved else root: {
-        const bare = git_runner.runGitOk(a, io, cfg.repo_path, &.{ "rev-parse", "--is-bare-repository" }) catch |err| switch (err) {
-            error.GitFailed => return error.NotGitRepository,
-            else => return err,
-        };
-        if (eql(u8, bare, "true\n")) return error.BareRepository;
-        const root_out = try git_runner.runGitOk(a, io, cfg.repo_path, &.{ "rev-parse", "--show-toplevel" });
-        break :root std.mem.trimEnd(u8, root_out, "\n");
-    };
-    const mapping = if (project_mapping) |mapping| mapping else try load(a, io, root);
+    try investigation.repo.verify(a, io);
+    const mapping = if (project_mapping) |mapping| mapping else try load(a, tree);
     const modules = mapping.modules;
     const selected: ?usize = switch (cfg.modules.?) {
         .list => null,
@@ -429,13 +426,8 @@ pub fn run(gpa: std.mem.Allocator, io: std.Io, cfg: model.Config, project_mappin
             if (eql(u8, module.name, name)) break idx;
         } else return error.UnknownModule,
     };
-    const head_out = git_runner.runGitOk(a, io, cfg.repo_path, &.{ "rev-parse", "--verify", "HEAD" }) catch |err| switch (err) {
-        error.GitFailed => return error.EmptyRepository,
-        else => return err,
-    };
-    const head = std.mem.trimEnd(u8, head_out, "\n");
-    const shallow = eql(u8, try git_runner.runGitOk(a, io, cfg.repo_path, &.{ "rev-parse", "--is-shallow-repository" }), "true\n");
-    const partial = try git.isPartialClone(a, io, cfg.repo_path);
+    const shallow = eql(u8, try investigation.committed().ok(a, io, &.{ "rev-parse", "--is-shallow-repository" }), "true\n");
+    const partial = try git.isPartialClone(a, io, investigation);
     var args: std.ArrayList([]const u8) = .empty;
     // Git display settings must not hide root changes or inject signature text.
     // Inspect-link replay keeps the ordinary file resolver's root diff policy.
@@ -444,23 +436,13 @@ pub fn run(gpa: std.mem.Allocator, io: std.Io, cfg: model.Config, project_mappin
         "--find-renames=40%", "--no-ext-diff",   "--no-textconv", "--no-color", "--diff-merges=off",
     });
     if (selected != null) try args.append(a, "--raw");
-    const range = if (cfg.since) |since| try std.fmt.allocPrint(a, "{s}..HEAD", .{since}) else null;
-    const base = if (cfg.since) |since| blk: {
-        const commit_ref = try std.fmt.allocPrint(a, "{s}^{{commit}}", .{since});
-        const base_out = git_runner.runGitOk(a, io, cfg.repo_path, &.{ "--no-lazy-fetch", "rev-parse", "--verify", "--end-of-options", commit_ref }) catch |err| switch (err) {
-            error.GitFailed => return error.InvalidSince,
-            else => return err,
-        };
-        break :blk std.mem.trimEnd(u8, base_out, "\n");
-    } else null;
-    const revision = if (base) |pin| try std.fmt.allocPrint(a, "{s}..{s}", .{ pin, head }) else head;
-    try args.appendSlice(a, &.{ revision, "--" });
+    try args.appendSlice(a, &.{ investigation.revision(), "--" });
     var parser = Parser{ .a = a, .cfg = cfg, .mapping = mapping, .selected = selected, .paths = .init(a) };
     if (progress) |out| {
         try out.writeAll("progress: reading Git history for saved modules\n");
         try out.flush();
     }
-    try git_log.streamGitLog(a, io, root, args.items, &parser, true, null);
+    try git_log.streamGitLog(a, io, investigation, args.items, &parser);
 
     var rows: std.ArrayList(Row) = .empty;
     if (selected) |idx| {
@@ -476,7 +458,8 @@ pub fn run(gpa: std.mem.Allocator, io: std.Io, cfg: model.Config, project_mappin
     }
     std.mem.sort(Row, rows.items, {}, rowLess);
     const shown = rows.items[0..@min(rows.items.len, cfg.limit)];
-    if (selected != null and shown.len != 0 and !parser.bounded) try populateLinks(&parser, io, shown, head, base);
+    if (selected != null and shown.len != 0 and !parser.bounded) try populateLinks(&parser, io, shown, investigation, tree);
+    try investigation.repo.verify(a, io);
 
     var caveats: std.ArrayList([]const u8) = .empty;
     if (shallow) try caveats.append(a, "History is shallow; earlier commits could not be observed (no fetch).");
@@ -488,7 +471,7 @@ pub fn run(gpa: std.mem.Allocator, io: std.Io, cfg: model.Config, project_mappin
         .mode = if (selected == null) "modules" else "module",
         .module = if (selected) |idx| modules[idx].name else null,
         .directories = if (selected) |idx| modules[idx].directories else null,
-        .history = .{ .head = head, .range = range, .commit_count = parser.commits, .is_shallow = shallow, .is_partial = partial, .is_bounded = parser.bounded },
+        .history = .{ .head = investigation.head, .integration_branch = investigation.branch, .range = investigation.range, .commit_count = parser.commits, .is_shallow = shallow, .is_partial = partial, .is_bounded = parser.bounded },
         .scope = .{ .selected_scope = model.scopePresetName(cfg.scope), .include_prefixes = cfg.include_prefixes, .exclude_prefixes = cfg.exclude_prefixes },
         .limit = cfg.limit,
         .total_rows = rows.items.len,
@@ -510,8 +493,10 @@ fn renderTable(w: *std.Io.Writer, out: Output) !void {
         try fmt.stringArray(w, out.directories.?);
         try w.writeByte('\n');
     } else try w.writeAll("Saved modules by distinct observed commits\n");
-    try w.print("Scope: {s}; HEAD {s}; range {s}; {d} observed commits; no auto-fetch\nInclude prefixes: ", .{
-        out.scope.selected_scope, out.history.head, out.history.range orelse "all reachable", out.history.commit_count,
+    try w.writeAll("Integration branch: ");
+    try fmt.jsonString(w, out.history.integration_branch);
+    try w.print("; pin {s}\nScope: {s}; range {s}; {d} observed commits; no auto-fetch\nInclude prefixes: ", .{
+        out.history.head, out.scope.selected_scope, out.history.range orelse "all reachable", out.history.commit_count,
     });
     try fmt.stringArray(w, out.scope.include_prefixes);
     try w.writeAll("\nExclude prefixes: ");
@@ -535,7 +520,7 @@ fn renderTable(w: *std.Io.Writer, out: Output) !void {
     try w.writeAll("Unmapped (not ranked)");
     try renderCounts(w, out.unmapped);
     if (out.module != null) {
-        try w.writeAll("Use --inspect PATH with the same scope and range for the file's whole observed history, not only this module contribution.\n");
+        try w.writeAll("Use --inspect PATH with the same pin, scope and range for the file's whole observed history, not only this module contribution.\n");
     } else try w.writeAll("Use --module NAME with the same scope and range to see contributing paths.\n");
     try w.writeAll("Counts are investigation prompts, not judgements. Commit counts are not additive across modules or paths.\n");
     for (out.caveats) |caveat| try w.print("Caveat: {s}\n", .{caveat});

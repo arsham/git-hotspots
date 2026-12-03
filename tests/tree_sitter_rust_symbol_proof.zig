@@ -79,7 +79,7 @@ test "Rust symbol proof maps query captures into current symbol evidence metadat
     var result = try tree_sitter_rust.extractSource(std.testing.allocator, "crates/demo/src/supported_subset.rs", supported_source);
     defer result.deinit(std.testing.allocator);
 
-    try expectProviderEvidence(result.provider, "working-tree:crates/demo/src/supported_subset.rs", .ok, .fresh, .high);
+    try expectProviderEvidence(result.provider, "source:crates/demo/src/supported_subset.rs", .ok, .fresh, .high);
     try std.testing.expectEqual(@as(usize, 21), result.symbols.len);
     try expectSymbol(result.symbols[0], "crates/demo/src/supported_subset.rs", .module, 1, 46);
     try expectSymbol(result.symbols[1], "LIMIT", .other, 3, 3);
@@ -104,7 +104,7 @@ test "Rust symbol proof covers duplicate names as deterministic current rows" {
     var result = try tree_sitter_rust.extractSource(std.testing.allocator, "crates/demo/src/duplicate_names.rs", duplicate_source);
     defer result.deinit(std.testing.allocator);
 
-    try expectProviderEvidence(result.provider, "working-tree:crates/demo/src/duplicate_names.rs", .ok, .fresh, .high);
+    try expectProviderEvidence(result.provider, "source:crates/demo/src/duplicate_names.rs", .ok, .fresh, .high);
     try std.testing.expectEqual(@as(usize, 4), result.symbols.len);
     try expectSymbol(result.symbols[1], "duplicate", .function, 1, 1);
     try expectSymbol(result.symbols[2], "nested", .module, 2, 4);
@@ -114,18 +114,18 @@ test "Rust symbol proof covers duplicate names as deterministic current rows" {
 test "Rust symbol proof covers empty generated macro cfg unsupported and failed states" {
     var empty = try tree_sitter_rust.extractSource(std.testing.allocator, "crates/demo/src/empty.rs", empty_source);
     defer empty.deinit(std.testing.allocator);
-    try expectProviderEvidence(empty.provider, "working-tree:crates/demo/src/empty.rs", .ok, .fresh, .high);
+    try expectProviderEvidence(empty.provider, "source:crates/demo/src/empty.rs", .ok, .fresh, .high);
     try std.testing.expectEqual(@as(usize, 1), empty.symbols.len);
     try expectSymbol(empty.symbols[0], "crates/demo/src/empty.rs", .module, 1, 1);
 
     var generated = try tree_sitter_rust.extractSource(std.testing.allocator, "crates/demo/src/generated.rs", generated_source);
     defer generated.deinit(std.testing.allocator);
-    try expectProviderEvidence(generated.provider, "working-tree:crates/demo/src/generated.rs", .ok, .fresh, .high);
+    try expectProviderEvidence(generated.provider, "source:crates/demo/src/generated.rs", .ok, .fresh, .high);
     try expectCaveat(generated.provider.caveats, "generated-file markers are caveated only; generated-source policy is not evaluated by this provider");
 
     var macro_cfg = try tree_sitter_rust.extractSource(std.testing.allocator, "crates/demo/src/macro_cfg.rs", macro_cfg_source);
     defer macro_cfg.deinit(std.testing.allocator);
-    try expectProviderEvidence(macro_cfg.provider, "working-tree:crates/demo/src/macro_cfg.rs", .ok, .fresh, .high);
+    try expectProviderEvidence(macro_cfg.provider, "source:crates/demo/src/macro_cfg.rs", .ok, .fresh, .high);
     try expectSymbol(macro_cfg.symbols[1], "cfg_only", .function, 2, 2);
     try expectNoSymbol(macro_cfg.symbols, "from_macro");
     try expectCaveat(macro_cfg.provider.caveats, "macro definitions and invocations are counted only; macro expansion output is not inferred as symbol evidence");
@@ -133,13 +133,13 @@ test "Rust symbol proof covers empty generated macro cfg unsupported and failed 
 
     var invalid = try tree_sitter_rust.extractSource(std.testing.allocator, "crates/demo/src/invalid_partial.rs", invalid_partial_source);
     defer invalid.deinit(std.testing.allocator);
-    try expectProviderEvidence(invalid.provider, "working-tree:crates/demo/src/invalid_partial.rs", .failed, .unknown, .low);
+    try expectProviderEvidence(invalid.provider, "source:crates/demo/src/invalid_partial.rs", .failed, .unknown, .low);
     try std.testing.expectEqual(@as(usize, 0), invalid.symbols.len);
     try expectCaveat(invalid.provider.caveats, "invalid or partial Rust source failed closed without parser diagnostics or source snippets");
 
     var unsupported = try tree_sitter_rust.extractSource(std.testing.allocator, "docs/unsupported.md", unsupported_source);
     defer unsupported.deinit(std.testing.allocator);
-    try expectProviderEvidence(unsupported.provider, "working-tree:docs/unsupported.md", .unsupported, .unknown, .unknown);
+    try expectProviderEvidence(unsupported.provider, "source:docs/unsupported.md", .unsupported, .unknown, .unknown);
     try std.testing.expectEqual(@as(usize, 0), unsupported.symbols.len);
 
     try std.testing.expectError(error.InvalidRepoRelativePath, tree_sitter_rust.extractSource(std.testing.allocator, "../private/source.rs", "pub fn hidden() {}\n"));

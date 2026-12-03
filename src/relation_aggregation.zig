@@ -1,5 +1,7 @@
 const std = @import("std");
 const model = @import("model.zig");
+const Tree = @import("pinned_tree.zig").Tree;
+const Investigation = @import("git_investigation.zig").Investigation;
 const provider = @import("provider.zig");
 const tree_sitter_common = @import("tree_sitter_common.zig");
 const tree_sitter_go = @import("tree_sitter_go.zig");
@@ -18,7 +20,7 @@ const invalid_path_caveats = [_][]const u8{
 pub const Options = struct {
     max_candidate_files: usize = 64,
     max_relation_records: usize = 1024,
-    max_source_bytes: u64 = tree_sitter_common.default_max_file_bytes,
+    max_source_bytes: usize = tree_sitter_common.default_max_file_bytes,
     max_candidates_per_file: usize = tree_sitter_python.max_relation_candidates,
     force_provider_unavailable: bool = false,
 };
@@ -30,7 +32,7 @@ const CandidateFile = struct {
 
 pub fn attach(
     allocator: std.mem.Allocator,
-    io: std.Io,
+    tree: *const Tree,
     analysis: *model.Analysis,
     options: Options,
 ) !void {
@@ -38,12 +40,12 @@ pub fn attach(
         report.deinit(allocator);
         analysis.relation_report = null;
     }
-    analysis.relation_report = try build(allocator, io, analysis.*, options);
+    analysis.relation_report = try build(allocator, tree, analysis.*, options);
 }
 
 pub fn build(
     allocator: std.mem.Allocator,
-    io: std.Io,
+    tree: *const Tree,
     analysis: model.Analysis,
     options: Options,
 ) !model.RelationAggregationReport {
@@ -76,9 +78,9 @@ pub fn build(
     var omitted_record_count: usize = 0;
 
     for (candidates[0..retained_file_count]) |candidate| {
-        var extraction = extractRelationsPath(allocator, io, analysis.repo_root, candidate.path, options) catch |err| switch (err) {
+        var extraction = extractRelationsPath(allocator, tree, analysis.history.head, candidate.path, options) catch |err| switch (err) {
             error.InvalidRepoRelativePath => {
-                try appendInvalidPathProviderReport(allocator, &providers, candidate);
+                try appendInvalidPathProviderReport(allocator, &providers, candidate, analysis.history.head);
                 try appendOwnedCaveat(allocator, &caveats, invalid_path_caveats[0]);
                 continue;
             },
@@ -150,129 +152,50 @@ fn takeReportLists(
 
 fn extractRelationsPath(
     allocator: std.mem.Allocator,
-    io: std.Io,
-    repo_root: []const u8,
+    tree: *const Tree,
+    commit: []const u8,
     path: []const u8,
     options: Options,
-) !tree_sitter_python.RelationExtraction {
-    if (std.mem.endsWith(u8, path, ".zig")) {
-        const relation_options: tree_sitter_zig.RelationOptions = .{
+) !provider.RelationExtraction {
+    try provider.validateRepoRelativePath(path);
+    const supported = @import("provider_selection.zig").isSupportedPath(path);
+    const source = if (supported and !options.force_provider_unavailable)
+        try tree_sitter_common.readPinnedSource(allocator, tree, path, options.max_source_bytes)
+    else
+        null;
+    defer if (source) |bytes| allocator.free(bytes);
+    var extraction = try extractRelationsSource(allocator, path, source, options);
+    errdefer extraction.deinit(allocator);
+    const identity = try tree_sitter_common.pinnedIdentity(allocator, tree, commit, path);
+    tree_sitter_common.retargetInput(allocator, &extraction.provider, identity);
+    for (extraction.candidates) |*candidate| {
+        tree_sitter_common.retargetInput(allocator, &candidate.provider, try allocator.dupe(u8, identity));
+    }
+    return extraction;
+}
+
+fn extractRelationsSource(a: std.mem.Allocator, path: []const u8, source: ?[]const u8, options: Options) !provider.RelationExtraction {
+    const modules = .{ tree_sitter_zig, tree_sitter_go, tree_sitter_javascript, tree_sitter_lua, tree_sitter_typescript, tree_sitter_rust };
+    const matches = .{
+        std.mem.endsWith(u8, path, ".zig"),
+        std.mem.endsWith(u8, path, ".go"),
+        tree_sitter_javascript.isSupportedJavaScriptPath(path),
+        tree_sitter_lua.isSupportedPath(path),
+        tree_sitter_typescript.isSupportedPath(path),
+        tree_sitter_rust.isSupportedPath(path),
+    };
+    inline for (modules, matches) |lang, matches_path| {
+        if (matches_path) return lang.extractRelationsSource(a, path, source orelse "", .{
             .max_source_bytes = options.max_source_bytes,
             .max_candidates = options.max_candidates_per_file,
-            .force_provider_unavailable = options.force_provider_unavailable,
-        };
-        const source = try tree_sitter_common.readBoundedFile(allocator, io, repo_root, path, options.max_source_bytes) orelse
-            return tree_sitter_zig.extractRelationsSource(allocator, path, "", .{
-                .max_source_bytes = options.max_source_bytes,
-                .max_candidates = options.max_candidates_per_file,
-                .force_provider_unavailable = true,
-            });
-        defer allocator.free(source);
-        return tree_sitter_zig.extractRelationsSource(allocator, path, source, relation_options);
+            .force_provider_unavailable = source == null,
+        });
     }
-
-    if (std.mem.endsWith(u8, path, ".go")) {
-        const relation_options: tree_sitter_go.RelationOptions = .{
-            .max_source_bytes = options.max_source_bytes,
-            .max_candidates = options.max_candidates_per_file,
-            .force_provider_unavailable = options.force_provider_unavailable,
-        };
-        const source = try tree_sitter_common.readBoundedFile(allocator, io, repo_root, path, options.max_source_bytes) orelse
-            return tree_sitter_go.extractRelationsSource(allocator, path, "", .{
-                .max_source_bytes = options.max_source_bytes,
-                .max_candidates = options.max_candidates_per_file,
-                .force_provider_unavailable = true,
-            });
-        defer allocator.free(source);
-        return tree_sitter_go.extractRelationsSource(allocator, path, source, relation_options);
-    }
-
-    if (std.mem.endsWith(u8, path, ".py")) {
-        const relation_options: tree_sitter_python.RelationOptions = .{
-            .max_source_bytes = options.max_source_bytes,
-            .max_candidates = options.max_candidates_per_file,
-            .force_provider_unavailable = options.force_provider_unavailable,
-        };
-        const source = try tree_sitter_common.readBoundedFile(allocator, io, repo_root, path, options.max_source_bytes) orelse
-            return tree_sitter_python.extractRelationsSource(allocator, path, "", .{
-                .max_source_bytes = options.max_source_bytes,
-                .max_candidates = options.max_candidates_per_file,
-                .force_provider_unavailable = true,
-            });
-        defer allocator.free(source);
-        return tree_sitter_python.extractRelationsSource(allocator, path, source, relation_options);
-    }
-
-    if (tree_sitter_javascript.isSupportedJavaScriptPath(path)) {
-        const relation_options: tree_sitter_javascript.RelationOptions = .{
-            .max_source_bytes = options.max_source_bytes,
-            .max_candidates = options.max_candidates_per_file,
-            .force_provider_unavailable = options.force_provider_unavailable,
-        };
-        const source = try tree_sitter_common.readBoundedFile(allocator, io, repo_root, path, options.max_source_bytes) orelse
-            return tree_sitter_javascript.extractRelationsSource(allocator, path, "", .{
-                .max_source_bytes = options.max_source_bytes,
-                .max_candidates = options.max_candidates_per_file,
-                .force_provider_unavailable = true,
-            });
-        defer allocator.free(source);
-        return tree_sitter_javascript.extractRelationsSource(allocator, path, source, relation_options);
-    }
-
-    if (tree_sitter_lua.isSupportedPath(path)) {
-        const relation_options: tree_sitter_lua.RelationOptions = .{
-            .max_source_bytes = options.max_source_bytes,
-            .max_candidates = options.max_candidates_per_file,
-            .force_provider_unavailable = options.force_provider_unavailable,
-        };
-        const source = try tree_sitter_common.readBoundedFile(allocator, io, repo_root, path, options.max_source_bytes) orelse
-            return tree_sitter_lua.extractRelationsSource(allocator, path, "", .{
-                .max_source_bytes = options.max_source_bytes,
-                .max_candidates = options.max_candidates_per_file,
-                .force_provider_unavailable = true,
-            });
-        defer allocator.free(source);
-        return tree_sitter_lua.extractRelationsSource(allocator, path, source, relation_options);
-    }
-
-    if (tree_sitter_typescript.isSupportedPath(path)) {
-        const relation_options: tree_sitter_typescript.RelationOptions = .{
-            .max_source_bytes = options.max_source_bytes,
-            .max_candidates = options.max_candidates_per_file,
-            .force_provider_unavailable = options.force_provider_unavailable,
-        };
-        const source = try tree_sitter_common.readBoundedFile(allocator, io, repo_root, path, options.max_source_bytes) orelse
-            return tree_sitter_typescript.extractRelationsSource(allocator, path, "", .{
-                .max_source_bytes = options.max_source_bytes,
-                .max_candidates = options.max_candidates_per_file,
-                .force_provider_unavailable = true,
-            });
-        defer allocator.free(source);
-        return tree_sitter_typescript.extractRelationsSource(allocator, path, source, relation_options);
-    }
-
-    if (tree_sitter_rust.isSupportedPath(path)) {
-        const relation_options: tree_sitter_rust.RelationOptions = .{
-            .max_source_bytes = options.max_source_bytes,
-            .max_candidates = options.max_candidates_per_file,
-            .force_provider_unavailable = options.force_provider_unavailable,
-        };
-        const source = try tree_sitter_common.readBoundedFile(allocator, io, repo_root, path, options.max_source_bytes) orelse
-            return tree_sitter_rust.extractRelationsSource(allocator, path, "", .{
-                .max_source_bytes = options.max_source_bytes,
-                .max_candidates = options.max_candidates_per_file,
-                .force_provider_unavailable = true,
-            });
-        defer allocator.free(source);
-        return tree_sitter_rust.extractRelationsSource(allocator, path, source, relation_options);
-    }
-
-    const relation_options: tree_sitter_python.RelationOptions = .{
+    return tree_sitter_python.extractRelationsSource(a, path, source orelse "", .{
         .max_source_bytes = options.max_source_bytes,
         .max_candidates = options.max_candidates_per_file,
-        .force_provider_unavailable = options.force_provider_unavailable,
-    };
-    return tree_sitter_python.extractRelationsSource(allocator, path, "", relation_options);
+        .force_provider_unavailable = options.force_provider_unavailable or (source == null and std.mem.endsWith(u8, path, ".py")),
+    });
 }
 
 fn candidateFiles(allocator: std.mem.Allocator, results: []const model.Result) ![]CandidateFile {
@@ -333,8 +256,9 @@ fn appendInvalidPathProviderReport(
     allocator: std.mem.Allocator,
     providers: *std.ArrayList(model.RelationProviderReport),
     candidate: CandidateFile,
+    commit: []const u8,
 ) !void {
-    const identity = try std.fmt.allocPrint(allocator, "working-tree:{s}", .{candidate.path});
+    const identity = try std.fmt.allocPrint(allocator, "commit:{s}:invalid-path", .{commit});
     errdefer allocator.free(identity);
     const file_path = try allocator.dupe(u8, candidate.path);
     errdefer allocator.free(file_path);
@@ -464,7 +388,7 @@ fn addAnalysisCaveats(allocator: std.mem.Allocator, caveats: *std.ArrayList([]co
         try appendOwnedCaveat(allocator, caveats, "relation aggregation used filtered retained hotspot scope; excluded or outside-include files were not relation candidates");
     }
     if (analysis.historical_symbol_report != null) {
-        try appendOwnedCaveat(allocator, caveats, "relation evidence is current working-tree only; historical symbol evidence is not used for relation aggregation");
+        try appendOwnedCaveat(allocator, caveats, "relation evidence is current integration-tree only; historical symbol evidence is not used for relation aggregation");
     }
 }
 
@@ -541,6 +465,15 @@ fn writeFixtureFile(io: std.Io, root: []const u8, relative_path: []const u8, con
     try std.Io.Dir.cwd().writeFile(io, .{ .sub_path = full_path, .data = contents });
 }
 
+fn commitFixture(a: std.mem.Allocator, io: std.Io, repo: []const u8) !Investigation {
+    const git: @import("git_runner.zig").Command = .{ .dir = repo };
+    _ = try git.ok(a, io, &.{ "init", "-q", "-b", "main" });
+    _ = try git.ok(a, io, &.{ "add", "--", "." });
+    _ = try git.ok(a, io, &.{ "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "-c", "commit.gpgSign=false", "commit", "-qm", "fixture" });
+    const env: std.process.Environ.Map = .init(a);
+    return Investigation.select(a, io, repo, null, &env);
+}
+
 fn emptySlice(comptime T: type, allocator: std.mem.Allocator) ![]T {
     return allocator.alloc(T, 0);
 }
@@ -564,11 +497,10 @@ fn makeResult(allocator: std.mem.Allocator, path: []const u8) !model.Result {
     };
 }
 
-fn makeAnalysis(allocator: std.mem.Allocator, repo_root: []const u8, results: []model.Result) !model.Analysis {
+fn makeAnalysis(allocator: std.mem.Allocator, head: []const u8, results: []model.Result) !model.Analysis {
     return .{
         .allocator = allocator,
-        .repo_root = try allocator.dupe(u8, repo_root),
-        .history = .{ .head = try allocator.dupe(u8, "fixture-head"), .head_timestamp = 1, .range = null, .is_shallow = false, .is_partial = false, .dirty_worktree = false, .commit_count = 1 },
+        .history = .{ .head = try allocator.dupe(u8, head), .integration_branch = try allocator.dupe(u8, "main"), .head_timestamp = 1, .range = null, .is_shallow = false, .is_partial = false, .commit_count = 1 },
         .scope = .{ .selected_scope = .all, .filters_active = false, .include_prefixes = try emptySlice([]const u8, allocator), .exclude_prefixes = try emptySlice([]const u8, allocator), .outside_include_path_count = 0, .outside_include_change_count = 0, .excluded_path_count = 0, .excluded_change_count = 0 },
         .results = results,
         .caveats = try emptySlice([]const u8, allocator),
@@ -629,11 +561,17 @@ test "relation aggregation attaches retained file and symbol candidates internal
     const results = try allocator.alloc(model.Result, 2);
     results[0] = try makeResult(allocator, "pkg/app.py");
     results[1] = try makeResult(allocator, "README.md");
-    var analysis = try makeAnalysis(allocator, repo, results);
+    var arena = std.heap.ArenaAllocator.init(allocator);
+    defer arena.deinit();
+    const investigation = try commitFixture(arena.allocator(), io, repo);
+    defer investigation.deinit(io);
+    var tree = try Tree.init(allocator, io, &investigation);
+    defer tree.deinit();
+    var analysis = try makeAnalysis(allocator, investigation.head, results);
     defer analysis.deinit();
     try attachSymbolFixture(allocator, &analysis);
 
-    try attach(allocator, io, &analysis, .{ .max_candidate_files = 4, .max_relation_records = 64 });
+    try attach(allocator, &tree, &analysis, .{ .max_candidate_files = 4, .max_relation_records = 64 });
     const report = analysis.relation_report.?;
     try std.testing.expectEqual(@as(usize, 2), report.candidate_file_count);
     try std.testing.expectEqual(@as(usize, 2), report.retained_candidate_file_count);
@@ -648,7 +586,7 @@ test "relation aggregation attaches retained file and symbol candidates internal
     }
     try std.testing.expect(saw_unsupported);
 
-    var second = try build(allocator, io, analysis, .{ .max_candidate_files = 4, .max_relation_records = 64 });
+    var second = try build(allocator, &tree, analysis, .{ .max_candidate_files = 4, .max_relation_records = 64 });
     defer second.deinit(allocator);
     try std.testing.expectEqual(report.records.len, second.records.len);
     if (report.records.len > 0) try std.testing.expectEqualStrings(report.records[0].sort_key, second.records[0].sort_key);
@@ -679,10 +617,16 @@ test "relation aggregation routes Rust candidates through shared report model" {
 
     const results = try allocator.alloc(model.Result, 1);
     results[0] = try makeResult(allocator, "src/relations.rs");
-    var analysis = try makeAnalysis(allocator, repo, results);
+    var arena = std.heap.ArenaAllocator.init(allocator);
+    defer arena.deinit();
+    const investigation = try commitFixture(arena.allocator(), io, repo);
+    defer investigation.deinit(io);
+    var tree = try Tree.init(allocator, io, &investigation);
+    defer tree.deinit();
+    var analysis = try makeAnalysis(allocator, investigation.head, results);
     defer analysis.deinit();
 
-    try attach(allocator, io, &analysis, .{ .max_candidate_files = 1, .max_relation_records = 64 });
+    try attach(allocator, &tree, &analysis, .{ .max_candidate_files = 1, .max_relation_records = 64 });
     const report = analysis.relation_report.?;
     try std.testing.expectEqual(@as(usize, 1), report.providers.len);
     try std.testing.expectEqualStrings(tree_sitter_rust.relation_provider_name, report.providers[0].provider.name);
@@ -729,10 +673,16 @@ test "relation aggregation preserves bounds provider failures and omission count
 
     const results = try allocator.alloc(model.Result, 1);
     results[0] = try makeResult(allocator, "pkg/many.py");
-    var analysis = try makeAnalysis(allocator, repo, results);
+    var arena = std.heap.ArenaAllocator.init(allocator);
+    defer arena.deinit();
+    const investigation = try commitFixture(arena.allocator(), io, repo);
+    defer investigation.deinit(io);
+    var tree = try Tree.init(allocator, io, &investigation);
+    defer tree.deinit();
+    var analysis = try makeAnalysis(allocator, investigation.head, results);
     defer analysis.deinit();
 
-    try attach(allocator, io, &analysis, .{ .max_candidate_files = 1, .max_relation_records = 1, .max_candidates_per_file = 2 });
+    try attach(allocator, &tree, &analysis, .{ .max_candidate_files = 1, .max_relation_records = 1, .max_candidates_per_file = 2 });
     const report = analysis.relation_report.?;
     try std.testing.expect(report.relation_record_bound_exceeded or report.providers[0].cap_reached);
     try std.testing.expect(report.records.len <= 1);
@@ -758,13 +708,19 @@ test "relation aggregation records filtered scope and no provider success cases"
 
     const results = try allocator.alloc(model.Result, 1);
     results[0] = try makeResult(allocator, "pkg/app.py");
-    var analysis = try makeAnalysis(allocator, repo, results);
+    var arena = std.heap.ArenaAllocator.init(allocator);
+    defer arena.deinit();
+    const investigation = try commitFixture(arena.allocator(), io, repo);
+    defer investigation.deinit(io);
+    var tree = try Tree.init(allocator, io, &investigation);
+    defer tree.deinit();
+    var analysis = try makeAnalysis(allocator, investigation.head, results);
     defer analysis.deinit();
     analysis.scope.filters_active = true;
     analysis.scope.excluded_path_count = 2;
     analysis.scope.excluded_change_count = 3;
 
-    try attach(allocator, io, &analysis, .{ .force_provider_unavailable = true });
+    try attach(allocator, &tree, &analysis, .{ .force_provider_unavailable = true });
     const report = analysis.relation_report.?;
     try std.testing.expectEqual(@as(usize, 1), analysis.results.len);
     try std.testing.expectEqualStrings("pkg/app.py", analysis.results[0].path);
@@ -793,7 +749,7 @@ fn checkReportTransfers(fail_transfer: ?usize) !void {
         deinitStringList(allocator, caveats.items);
         caveats.deinit(allocator);
     }
-    try appendInvalidPathProviderReport(allocator, &providers, .{ .path = "pkg/app.py", .parent_rank = 1 });
+    try appendInvalidPathProviderReport(allocator, &providers, .{ .path = "pkg/app.py", .parent_rank = 1 }, "fixture");
     _ = try appendRelationRecord(allocator, &records, relationCandidateFixture(&.{"record caveat"}), 8);
     try appendOwnedCaveat(allocator, &caveats, "report caveat");
 
@@ -845,7 +801,7 @@ fn checkProviderInsertion(allocator: std.mem.Allocator, invalid: bool) !void {
     const candidate: CandidateFile = .{ .path = "pkg/app.py", .parent_rank = 3 };
     const evidence = relationCandidateFixture(&.{}).provider;
     if (invalid) {
-        try appendInvalidPathProviderReport(allocator, &providers, candidate);
+        try appendInvalidPathProviderReport(allocator, &providers, candidate, "fixture");
     } else {
         try appendProviderReport(allocator, &providers, candidate, .{ .provider = evidence, .candidates = &.{} });
     }
@@ -853,7 +809,7 @@ fn checkProviderInsertion(allocator: std.mem.Allocator, invalid: bool) !void {
     const report = providers.items[0];
     try std.testing.expectEqualStrings(candidate.path, report.file_path);
     try std.testing.expectEqual(candidate.parent_rank, report.parent_rank);
-    try std.testing.expectEqualStrings(if (invalid) "working-tree:pkg/app.py" else evidence.input.identity, report.provider.input.identity);
+    try std.testing.expectEqualStrings(if (invalid) "commit:fixture:invalid-path" else evidence.input.identity, report.provider.input.identity);
     try std.testing.expectEqual(report.provider.input.identity.ptr, report.provider.provenance.input_identity.ptr);
     try std.testing.expectEqual(if (invalid) provider.Failure.skipped else evidence.failure, report.provider.failure);
 }
@@ -975,10 +931,16 @@ test "relation aggregation file cap can truncate one file while another complete
     const results = try allocator.alloc(model.Result, 2);
     results[0] = try makeResult(allocator, "pkg/capped.py");
     results[1] = try makeResult(allocator, "pkg/complete.py");
-    var analysis = try makeAnalysis(allocator, repo, results);
+    var arena = std.heap.ArenaAllocator.init(allocator);
+    defer arena.deinit();
+    const investigation = try commitFixture(arena.allocator(), io, repo);
+    defer investigation.deinit(io);
+    var tree = try Tree.init(allocator, io, &investigation);
+    defer tree.deinit();
+    var analysis = try makeAnalysis(allocator, investigation.head, results);
     defer analysis.deinit();
 
-    try attach(allocator, io, &analysis, .{ .max_candidates_per_file = 2, .max_relation_records = 16 });
+    try attach(allocator, &tree, &analysis, .{ .max_candidates_per_file = 2, .max_relation_records = 16 });
     const report = analysis.relation_report.?;
     var saw_capped = false;
     var saw_complete = false;
@@ -1004,7 +966,13 @@ test "relation aggregation remains current-only when historical symbols exist" {
 
     const results = try allocator.alloc(model.Result, 1);
     results[0] = try makeResult(allocator, "pkg/app.py");
-    var analysis = try makeAnalysis(allocator, repo, results);
+    var arena = std.heap.ArenaAllocator.init(allocator);
+    defer arena.deinit();
+    const investigation = try commitFixture(arena.allocator(), io, repo);
+    defer investigation.deinit(io);
+    var tree = try Tree.init(allocator, io, &investigation);
+    defer tree.deinit();
+    var analysis = try makeAnalysis(allocator, investigation.head, results);
     defer analysis.deinit();
     analysis.historical_symbol_report = .{
         .candidate_path_count = 1,
@@ -1015,10 +983,10 @@ test "relation aggregation remains current-only when historical symbols exist" {
         .caveats = try emptySlice([]const u8, allocator),
     };
 
-    try attach(allocator, io, &analysis, .{});
+    try attach(allocator, &tree, &analysis, .{});
     const report = analysis.relation_report.?;
-    try std.testing.expect(reportContainsCaveat(report, "current working-tree only"));
-    for (report.providers) |file| try std.testing.expect(std.mem.startsWith(u8, file.provider.input.identity, "working-tree:"));
+    try std.testing.expect(reportContainsCaveat(report, "current integration-tree only"));
+    for (report.providers) |file| try std.testing.expect(std.mem.startsWith(u8, file.provider.input.identity, "commit:"));
 }
 
 fn relationCandidateFixture(extra_caveats: []const []const u8) provider.RelationCandidate {

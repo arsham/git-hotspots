@@ -25,6 +25,11 @@ with tempfile.TemporaryDirectory(prefix="git-hotspots-settings-") as tmp:
     user.parent.mkdir(parents=True)
     project.parent.mkdir()
 
+    def commit_settings():
+        git = ["git", "-C", repo, "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid"]
+        subprocess.run([*git, "add", "--", ".config", ".git-hotspots.json"], env=env, check=True)
+        subprocess.run([*git, "commit", "-qm", "pinned settings"], env=env, check=True)
+
     def run(*args, extra=None, status=0, contains=None):
         result = subprocess.run([exe, "--repo", repo / "a", *args], cwd=root,
                                 env=dict(env, **(extra or {})), capture_output=True, check=False)
@@ -37,11 +42,14 @@ with tempfile.TemporaryDirectory(prefix="git-hotspots-settings-") as tmp:
 
     user.write_text('{"limit": 2, "exclude-prefix": ["a/"]}')
     project.write_text('{"limit": 3, "exclude-prefix": ["b/"], "modules": {"Core": ["a"]}, "$schema": "https://invalid.example/schema"}')
+    commit_settings()
     trace = root / "git.trace"
     result = run("--format", "json", "--scope", "all", extra={"GIT_TRACE": str(trace)})
     trace_text = trace.read_text()
     assert trace_text.count("rev-parse --is-bare-repository") == 1
-    assert trace_text.count("rev-parse --show-toplevel") == 1
+    # Discovery binds one root; later multi-field probes verify that binding.
+    assert trace_text.count("rev-parse --show-toplevel\n") == 1
+    assert trace_text.count("git for-each-ref ") == 1
     assert result["analysis"]["scope"]["exclude_prefixes"] == ["b/"]
     assert len(result["results"]) <= 3
     result = run("--format", "json", "--scope", "all", extra={
@@ -87,15 +95,19 @@ with tempfile.TemporaryDirectory(prefix="git-hotspots-settings-") as tmp:
     fallback.parent.mkdir(parents=True)
     fallback.write_text('{"limit": 1}')
     project.write_text('{}')
+    commit_settings()
     result = run("--format", "json", extra={"XDG_CONFIG_HOME": "relative"})
     assert len(result["results"]) == 1
     project.write_text('{"modules":{"Bad":["a", "a/sub"]}}')
+    commit_settings()
     run("--format", "json", status=1, contains="overlapping")
     (repo / ".git-hotspots.json").write_text('{broken')
     project.write_text('{"modules":{}}')
+    commit_settings()
     assert run("--modules", "--format", "json")["rows"] == []
     run("--module", "Core", "--format", "json", status=1, contains="active mapping")
     project.write_text('{}')
+    commit_settings()
     run("--modules", "--format", "json", status=1, contains=".git-hotspots.json")
     user.write_text('{}')
     definitions = json.loads((Path(__file__).resolve().parent.parent / "schemas/common.schema.json").read_text())["$defs"]
@@ -123,9 +135,11 @@ with tempfile.TemporaryDirectory(prefix="git-hotspots-settings-") as tmp:
                 content = {"modules": {name: [directory]}}
                 problem = "modules"
             project.write_text(json.dumps(content))
+            commit_settings()
             run("--format", "json", status=0 if valid else 1, contains=problem)
 
     project.write_text(json.dumps({"bad\x1b[31m\n\x7f": 1}))
+    commit_settings()
     bad_key = subprocess.run([exe, "--repo", repo, "--format", "json"], env=env,
                              capture_output=True, check=False)
     assert bad_key.returncode == 1 and not bad_key.stdout
@@ -134,6 +148,7 @@ with tempfile.TemporaryDirectory(prefix="git-hotspots-settings-") as tmp:
     assert bad_key.stderr.count(b'\n') == 1
 
     project.write_text(json.dumps({"exclude-prefix": [f"unused-{i}/" for i in range(4000)]}))
+    commit_settings()
     assert len(run("--scope", "all", "--format", "json")["analysis"]["scope"]["exclude_prefixes"]) == 4000
     bare = root / "bare"
     subprocess.run(["git", "init", "--bare", "-q", str(bare)], env=env, check=True)

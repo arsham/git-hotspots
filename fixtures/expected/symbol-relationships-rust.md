@@ -5,12 +5,13 @@ File-level Git-history investigation prompts, not bug predictions or code-qualit
 ## Run summary
 
 - Tool: git-hotspots 0.1.0-alpha.5
-- Head commit: 6bbf8c5b5985239e44df5d5828d4433b01373538
+- Integration branch: main
+- Head commit (pinned): 6bbf8c5b5985239e44df5d5828d4433b01373538
 - Range: None
 - Commit count: 1
 - Shallow history: false
 - Partial history: false
-- Dirty worktree: false
+- Worktree status: not checked
 - Auto fetch: false
 - Paths: repo-relative
 
@@ -33,7 +34,7 @@ File-level Git-history investigation prompts, not bug predictions or code-qualit
 
 ## Symbols
 
-Symbols are opt-in current working-tree enrichment only. They do not change score, file order, lineage, confidence, or file-level Git evidence.
+Symbols are opt-in current integration-tree enrichment only. They do not change score, file order, lineage, confidence, or file-level Git evidence.
 
 - Provider: tree\-sitter\-rust
 - State: current-only
@@ -46,7 +47,7 @@ Symbols are opt-in current working-tree enrichment only. They do not change scor
 - Human display limit: 6 (explicit)
 - Sort basis: shown first by provider order
 - Caveats:
-  - current working\-tree enrichment only; file\-level Git evidence remains product truth
+  - bounded syntax enrichment only; file\-level Git evidence remains product truth
   - supported subset: source\-file module rows, inline or external modules, freestanding functions, impl and trait methods, structs, tuple structs, unit structs, enums, traits, consts, statics, and enum variants
   - range convention: one\-based inclusive lines; Rust names are bare syntactic identifiers
   - provider order: module symbol first, then deterministic source order by symbol node start byte
@@ -89,12 +90,12 @@ Symbol relationships are opt-in bounded local provider evidence for retained ran
 
 | Kind | Direction | Source endpoint | Target endpoint | Unresolved target | Provider | Provider input | Freshness | Failure | Confidence | Evidence basis | Caveat refs |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| import_include | source_to_target | file:src/relations.rs | external:crate::tools::worker | false | tree\-sitter\-rust\-relations | working\-tree:src/relations.rs | fresh | ok | medium | rust use declaration syntax | C1, C2, C3, C4, C5 |
-| contains | source_to_target | file:src/relations.rs | symbol:src/relations.rs:LIMIT:other | false | tree\-sitter\-rust\-relations | working\-tree:src/relations.rs | fresh | ok | medium | rust definition containment | C1, C2, C3, C4 |
-| contains | source_to_target | file:src/relations.rs | symbol:src/relations.rs:external:module | false | tree\-sitter\-rust\-relations | working\-tree:src/relations.rs | fresh | ok | medium | rust definition containment | C1, C2, C3, C4 |
-| contains | source_to_target | file:src/relations.rs | symbol:src/relations.rs:inner:module | false | tree\-sitter\-rust\-relations | working\-tree:src/relations.rs | fresh | ok | medium | rust definition containment | C1, C2, C3, C4 |
-| contains | source_to_target | file:src/relations.rs | symbol:src/relations.rs:top\_function:function | false | tree\-sitter\-rust\-relations | working\-tree:src/relations.rs | fresh | ok | medium | rust definition containment | C1, C2, C3, C4 |
-| unresolved | source_to_target | file:src/relations.rs | unresolved:Generated | true | tree\-sitter\-rust\-relations | working\-tree:src/relations.rs | fresh | ok | low | rust identifier reference syntax | C1, C2, C3, C4, C6 |
+| import_include | source_to_target | file:src/relations.rs | external:crate::tools::worker | false | tree\-sitter\-rust\-relations | commit:6bbf8c5b5985239e44df5d5828d4433b01373538:blob:b319e88246989dce9a0c24ffbb944c91016746ef:path:src/relations.rs | fresh | ok | medium | rust use declaration syntax | C1, C2, C3, C4, C5 |
+| contains | source_to_target | file:src/relations.rs | symbol:src/relations.rs:LIMIT:other | false | tree\-sitter\-rust\-relations | commit:6bbf8c5b5985239e44df5d5828d4433b01373538:blob:b319e88246989dce9a0c24ffbb944c91016746ef:path:src/relations.rs | fresh | ok | medium | rust definition containment | C1, C2, C3, C4 |
+| contains | source_to_target | file:src/relations.rs | symbol:src/relations.rs:external:module | false | tree\-sitter\-rust\-relations | commit:6bbf8c5b5985239e44df5d5828d4433b01373538:blob:b319e88246989dce9a0c24ffbb944c91016746ef:path:src/relations.rs | fresh | ok | medium | rust definition containment | C1, C2, C3, C4 |
+| contains | source_to_target | file:src/relations.rs | symbol:src/relations.rs:inner:module | false | tree\-sitter\-rust\-relations | commit:6bbf8c5b5985239e44df5d5828d4433b01373538:blob:b319e88246989dce9a0c24ffbb944c91016746ef:path:src/relations.rs | fresh | ok | medium | rust definition containment | C1, C2, C3, C4 |
+| contains | source_to_target | file:src/relations.rs | symbol:src/relations.rs:top\_function:function | false | tree\-sitter\-rust\-relations | commit:6bbf8c5b5985239e44df5d5828d4433b01373538:blob:b319e88246989dce9a0c24ffbb944c91016746ef:path:src/relations.rs | fresh | ok | medium | rust definition containment | C1, C2, C3, C4 |
+| unresolved | source_to_target | file:src/relations.rs | unresolved:Generated | true | tree\-sitter\-rust\-relations | commit:6bbf8c5b5985239e44df5d5828d4433b01373538:blob:b319e88246989dce9a0c24ffbb944c91016746ef:path:src/relations.rs | fresh | ok | low | rust identifier reference syntax | C1, C2, C3, C4, C6 |
 
 - Row caveat references:
   - C1: candidate relation evidence only; file\-level Git evidence remains product truth
@@ -122,7 +123,7 @@ Symbol relationships are opt-in bounded local provider evidence for retained ran
 - Changes: 1
 - Additions: 24
 - Deletions: 0
-- Current size: 405
+- Pinned regular blob size (bytes): 405
 - Confidence: low
 - Last commit: 6bbf8c5b5985
 - Lineage: None

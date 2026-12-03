@@ -21,6 +21,7 @@ printf 'one\n' > lib/helper.txt
 printf 'one\n' > b/work.txt
 printf 'one\n' > c/peer.txt
 printf 'outside\n' > ab/outside.txt
+printf '%s\n' '{"Zeta":["a","lib"],"Alpha":["b"],"Beta":["c"]}' > .git-hotspots.json
 commit 1 initial
 
 for path in a/story.txt lib/helper.txt b/work.txt c/peer.txt; do printf 'shared\n' >> "$path"; done
@@ -41,5 +42,3 @@ commit 5 literal
 
 printf 'limit swing\n' > lib/swing.txt
 commit 6 swing
-
-printf '%s\n' '{"Zeta":["a","lib"],"Alpha":["b"],"Beta":["c"]}' > .git-hotspots.json

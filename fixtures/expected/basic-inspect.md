@@ -5,12 +5,13 @@ File-level Git-history investigation prompts, not bug predictions or code-qualit
 ## Run summary
 
 - Tool: git-hotspots 0.1.0-alpha.5
-- Head commit: f577978a22dd1db4fa1052dc677288d6325fc95c
+- Integration branch: main
+- Head commit (pinned): f577978a22dd1db4fa1052dc677288d6325fc95c
 - Range: None
 - Commit count: 4
 - Shallow history: false
 - Partial history: false
-- Dirty worktree: false
+- Worktree status: not checked
 - Auto fetch: false
 - Paths: repo-relative
 
@@ -49,7 +50,7 @@ File-level Git-history investigation prompts, not bug predictions or code-qualit
 - Changes: 3
 - Additions: 4
 - Deletions: 0
-- Current size: 19
+- Pinned regular blob size (bytes): 19
 - Confidence: high
 - Last commit: 167229fed167
 - Lineage: None

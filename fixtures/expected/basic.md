@@ -5,12 +5,13 @@ File-level Git-history investigation prompts, not bug predictions or code-qualit
 ## Run summary
 
 - Tool: git-hotspots 0.1.0-alpha.5
-- Head commit: f577978a22dd1db4fa1052dc677288d6325fc95c
+- Integration branch: main
+- Head commit (pinned): f577978a22dd1db4fa1052dc677288d6325fc95c
 - Range: None
 - Commit count: 4
 - Shallow history: false
 - Partial history: false
-- Dirty worktree: false
+- Worktree status: not checked
 - Auto fetch: false
 - Paths: repo-relative
 
@@ -46,7 +47,7 @@ File-level Git-history investigation prompts, not bug predictions or code-qualit
 - Changes: 3
 - Additions: 4
 - Deletions: 0
-- Current size: 19
+- Pinned regular blob size (bytes): 19
 - Confidence: high
 - Last commit: 167229fed167
 - Lineage: None
@@ -67,7 +68,7 @@ File-level Git-history investigation prompts, not bug predictions or code-qualit
 - Changes: 2
 - Additions: 3
 - Deletions: 0
-- Current size: 17
+- Pinned regular blob size (bytes): 17
 - Confidence: medium
 - Last commit: f577978a22dd
 - Lineage: None
@@ -85,7 +86,7 @@ File-level Git-history investigation prompts, not bug predictions or code-qualit
 - Changes: 1
 - Additions: 2
 - Deletions: 0
-- Current size: 12
+- Pinned regular blob size (bytes): 12
 - Confidence: low
 - Last commit: 167229fed167
 - Lineage: None
@@ -102,7 +103,7 @@ File-level Git-history investigation prompts, not bug predictions or code-qualit
 - Changes: 1
 - Additions: 1
 - Deletions: 0
-- Current size: 21
+- Pinned regular blob size (bytes): 21
 - Confidence: low
 - Last commit: df4a28000ad3
 - Lineage: None

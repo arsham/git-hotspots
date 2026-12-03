@@ -1,4 +1,4 @@
-//! Bind inspection settings, Git commands and live file stats to one checkout.
+//! Locate and verify repository metadata without reading checkout evidence.
 const std = @import("std");
 const builtin = @import("builtin");
 const git_runner = @import("git_runner.zig");
@@ -15,12 +15,30 @@ pub const Context = struct {
     root_id: Identity,
     git_id: Identity,
     common_id: Identity,
+    env: std.process.Environ.Map,
 
-    pub fn init(a: Allocator, io: Io, command_dir: []const u8, root: []const u8) !Context {
-        const output = try git_runner.runGitOk(a, io, command_dir, &.{ "rev-parse", "--absolute-git-dir" });
+    pub fn discover(a: Allocator, io: Io, repo_path: []const u8, env: std.process.Environ.Map) !Context {
+        // Git treats -C with an empty argument as staying in the current directory.
+        const command_dir = Io.Dir.cwd().realPathFileAlloc(io, if (repo_path.len == 0) "." else repo_path, a) catch |err| switch (err) {
+            error.OutOfMemory, error.Canceled => return err,
+            else => return error.NotGitRepository,
+        };
+        const git: git_runner.Command = .{ .dir = command_dir, .env = &env };
+        const bare = git.ok(a, io, &.{ "rev-parse", "--is-bare-repository" }) catch |err| switch (err) {
+            error.GitFailed => return error.NotGitRepository,
+            else => return err,
+        };
+        if (std.mem.eql(u8, bare, "true\n")) return error.BareRepository;
+        const top = git.ok(a, io, &.{ "rev-parse", "--show-toplevel" }) catch |err| switch (err) {
+            error.GitFailed => return error.NotGitRepository,
+            else => return err,
+        };
+        // Only the last LF is the delimiter; the path can itself contain LF.
+        const root = std.mem.cutSuffix(u8, top, "\n") orelse return error.NotGitRepository;
+        const output = try git.ok(a, io, &.{ "rev-parse", "--absolute-git-dir" });
         const git_dir = std.mem.cutSuffix(u8, output, "\n") orelse return error.NotGitRepository;
         if (!std.fs.path.isAbsolute(root) or !std.fs.path.isAbsolute(git_dir)) return error.NotGitRepository;
-        const common_out = try git_runner.runGitOk(a, io, command_dir, &.{ "rev-parse", "--git-common-dir" });
+        const common_out = try git.ok(a, io, &.{ "rev-parse", "--git-common-dir" });
         const common_arg = std.mem.cutSuffix(u8, common_out, "\n") orelse return error.NotGitRepository;
         var dir = try Io.Dir.openDirAbsolute(io, command_dir, .{});
         defer dir.close(io);
@@ -35,11 +53,13 @@ pub const Context = struct {
             .root_id = try Identity.read(io, root),
             .git_id = try Identity.read(io, git_dir),
             .common_id = try Identity.read(io, common_dir),
+            .env = env,
         };
     }
 
     pub fn verify(self: Context, a: Allocator, io: Io) !void {
-        const output = git_runner.runGitOk(a, io, self.command_dir, &.{ "rev-parse", "--show-toplevel", "--absolute-git-dir", "--git-common-dir" }) catch |err| switch (err) {
+        const git: git_runner.Command = .{ .dir = self.command_dir, .env = &self.env };
+        const output = git.ok(a, io, &.{ "rev-parse", "--show-toplevel", "--absolute-git-dir", "--git-common-dir" }) catch |err| switch (err) {
             error.GitFailed => return error.RepositoryChanged,
             else => return err,
         };
@@ -60,13 +80,6 @@ pub const Context = struct {
         var common = dir.openDir(io, self.common_dir_arg, .{}) catch return error.RepositoryChanged;
         defer common.close(io);
         if (!std.meta.eql(Identity.forDir(io, common) catch return error.RepositoryChanged, self.common_id)) return error.RepositoryChanged;
-    }
-
-    pub fn isPlainCheckout(self: Context) bool {
-        return std.mem.eql(u8, self.command_dir, self.root) and
-            std.mem.eql(u8, self.git_dir, self.common_dir) and
-            std.mem.eql(u8, std.fs.path.basename(self.git_dir), ".git") and
-            std.mem.eql(u8, std.fs.path.dirname(self.git_dir) orelse "", self.root);
     }
 };
 
