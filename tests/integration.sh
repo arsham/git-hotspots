@@ -107,6 +107,9 @@ grep -q -- '--definition-at LINE:COLUMN' "$tmp_dir/git-hotspots-help.txt"
 grep -q -- '--local-lsp' "$tmp_dir/git-hotspots-help.txt"
 grep -q -- '--modules ' "$tmp_dir/git-hotspots-help.txt"
 grep -q -- '--module NAME' "$tmp_dir/git-hotspots-help.txt"
+grep -Fq -- 'git config --local git-hotspots.integrationBranch trunk' "$tmp_dir/git-hotspots-help.txt"
+grep -Fq -- "HEAD~1 means the pin's first parent, not caller HEAD" "$tmp_dir/git-hotspots-help.txt"
+grep -Fq -- 'private temporary Git metadata' "$tmp_dir/git-hotspots-help.txt"
 grep -Fq -- '.git-hotspots.json' "$tmp_dir/git-hotspots-help.txt"
 grep -Fq -- 'GIT_HOTSPOTS_LIMIT' "$tmp_dir/git-hotspots-help.txt"
 grep -Fq -- 'GIT_HOTSPOTS_EXCLUDE_PREFIX' "$tmp_dir/git-hotspots-help.txt"
@@ -968,7 +971,7 @@ printf '%s\n' '-- dirty unrelated' >> fixtures/lua-symbols/src/other.lua
 "$EXE" --repo fixtures/lua-symbols --inspect src/example.lua --symbols --symbol-line-history --format json > "$tmp_dir/git-hotspots-lua-line-history-dirty-unrelated.json"
 grep -Fq -- '"failure": "ok"' "$tmp_dir/git-hotspots-lua-line-history-dirty-unrelated.json"
 git -C fixtures/lua-symbols checkout -q -- src/other.lua
-assert_fails_with_stderr lua-line-history-no-history "repository has no commits" sh -c 'tmp=$(mktemp -d); git init -q -b main "$tmp" && "$0" --repo "$tmp" --inspect src/example.lua --symbols --symbol-line-history --format json' "$EXE"
+assert_fails_with_stderr lua-line-history-no-history "no local main or master branch exists" sh -c 'tmp=$(mktemp -d); git init -q -b main "$tmp" && "$0" --repo "$tmp" --inspect src/example.lua --symbols --symbol-line-history --format json' "$EXE"
 python3 - "$tmp_dir/git-hotspots-lua-symbols.json" "$tmp_dir/git-hotspots-lua-symbols-limit.json" "$tmp_dir/git-hotspots-lua-symbols-empty.json" "$tmp_dir/git-hotspots-lua-symbols-invalid.json" "$tmp_dir/git-hotspots-lua-symbols-generated.json" "$tmp_dir/git-hotspots-lua-symbols-dynamic-table.json" "$tmp_dir/git-hotspots-lua-symbols-metatable.json" "$tmp_dir/git-hotspots-lua-symbols-embedded-dsl.json" "$tmp_dir/git-hotspots-lua-symbols-symlink-unavailable.json" "$tmp_dir/git-hotspots-lua-symbols-large-unavailable.json" "$tmp_dir/git-hotspots-lua-symbols-missing-unavailable.json" "$tmp_dir/git-hotspots-lua-symbols-rename-alias.json" "$tmp_dir/git-hotspots-lua-symbols-other.json" "$tmp_dir/git-hotspots-lua-line-history.json" "$tmp_dir/git-hotspots-lua-line-history-shallow.json" "$tmp_dir/git-hotspots-lua-line-history-partial.json" "$tmp_dir/git-hotspots-lua-line-history-empty.json" "$tmp_dir/git-hotspots-lua-line-history-invalid.json" "$tmp_dir/git-hotspots-lua-line-history-generated.json" "$tmp_dir/git-hotspots-lua-line-history-dynamic-table.json" "$tmp_dir/git-hotspots-lua-line-history-metatable.json" "$tmp_dir/git-hotspots-lua-line-history-embedded-dsl.json" "$tmp_dir/git-hotspots-lua-line-history-symlink-unavailable.json" "$tmp_dir/git-hotspots-lua-line-history-large-unavailable.json" "$tmp_dir/git-hotspots-lua-line-history-missing-unavailable.json" "$tmp_dir/git-hotspots-lua-line-history-rename-alias.json" "$tmp_dir/git-hotspots-lua-line-history-dirty-inspected.json" "$tmp_dir/git-hotspots-lua-line-history-dirty-unrelated.json" <<'PY'
 import json, sys
 success, limited, empty, invalid, generated, dynamic, metatable, embedded, symlink, large, missing, alias, other, line, line_shallow, line_partial, line_empty, line_invalid, line_generated, line_dynamic, line_metatable, line_embedded, line_symlink, line_large, line_missing, line_alias, line_dirty, line_unrelated = [json.load(open(path, encoding='utf-8')) for path in sys.argv[1:]]
@@ -1374,7 +1377,7 @@ bare=$(mktemp -d)
 git init --bare -q "$bare/repo.git"
 assert_fails_with_output bare "$EXE" --repo "$bare/repo.git"
 assert_fails_with_output invalid-since "$EXE" --repo fixtures/basic --since does-not-exist
-assert_fails_with_stderr progress-invalid-since "--since must name" "$EXE" --repo fixtures/basic --progress --since does-not-exist
+assert_fails_with_stderr progress-invalid-since "--since must resolve to an ancestor" "$EXE" --repo fixtures/basic --progress --since does-not-exist
 assert_fails_with_stderr invalid-format "--format accepts one value" "$EXE" --repo fixtures/basic --format xml
 assert_fails_with_stderr invalid-scope-missing "--scope accepts" "$EXE" --repo fixtures/basic --scope
 assert_fails_with_stderr invalid-scope-unknown "--scope accepts" "$EXE" --repo fixtures/basic --scope unknown
@@ -1641,7 +1644,7 @@ assert edge_inspect_tab['inspect']['matched_path'] == 'weird/tab\tname.txt'
 assert edge_inspect_tab['results'][0] == rows['weird/tab\tname.txt']
 assert 'glob/[literal]*.txt' in rows, 'glob-looking literal path missing'
 assert rows['gone.txt']['current_size'] is None
-assert any('deleted' in c for c in rows['gone.txt']['caveats'])
+assert "path is not present in the caller's worktree" in rows['gone.txt']['caveats']
 assert any('binary' in c for c in rows['bin/blob.bin']['caveats'])
 assert any(any('large commit' in c for c in row['caveats']) for row in edge['results'])
 paths = [row['path'] for row in edge['results']]
@@ -1663,6 +1666,9 @@ assert partial['analysis']['history']['auto_fetch'] is False
 for label, path in [('detached',tmp('git-hotspots-detached.json')), ('linked',tmp('git-hotspots-linked.json'))]:
     data = load(path)
     assert data['results'], label
+    hist = data['analysis']['history']
+    assert hist['integration_branch'] == 'main' and hist['head'] == basic['analysis']['history']['head'], label
+    assert hist['commit_count'] == basic['analysis']['history']['commit_count'], label
 
 basic_md = basic_md_path.read_text()
 assert '# git-hotspots report' in basic_md
@@ -1718,7 +1724,7 @@ assert 'No result evidence to show.' in include_empty_md
 edge_md = edge_md_path.read_text()
 assert 'weird/tab\\tname.txt' in edge_md
 assert 'glob/\\[literal\\]\\*.txt' in edge_md
-assert 'path is deleted or not present at HEAD' in edge_md
+assert "path is not present in the caller's worktree" in edge_md
 assert 'binary or non\\-text churn unavailable for some changes' in edge_md
 edge_inspect_md = edge_inspect_md_path.read_text()
 assert 'glob/\\[literal\\]\\*.txt' in edge_inspect_md

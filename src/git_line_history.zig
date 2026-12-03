@@ -1,7 +1,7 @@
 const std = @import("std");
 const provider = @import("provider.zig");
 const model = @import("model.zig");
-const git_runner = @import("git_runner.zig");
+const Investigation = @import("git_investigation.zig").Investigation;
 
 const BlameRange = struct {
     commit: []const u8,
@@ -14,25 +14,27 @@ const LineTouch = struct { commit: []const u8, timestamp: ?i64 };
 
 const CommitTouch = struct { commit: []const u8, timestamp: ?i64 };
 
-pub fn attachCurrentLineHistory(allocator: std.mem.Allocator, io: std.Io, analysis: *model.Analysis) !void {
+pub fn attachCurrentLineHistory(allocator: std.mem.Allocator, io: std.Io, investigation: *const Investigation, analysis: *model.Analysis) !void {
     if (analysis.inspect) |inspect| {
         if (analysis.symbol_report == null) return;
-        try attachCurrentLineHistoryForPath(allocator, io, analysis, inspect.matched_path, analysis.symbol_report.?.symbols, "inspected file");
+        try attachCurrentLineHistoryForPath(allocator, io, investigation, analysis, inspect.matched_path, analysis.symbol_report.?.symbols, "inspected file");
     } else if (analysis.project_symbol_report) |project_symbols| {
         for (project_symbols.files) |file| {
-            try attachCurrentLineHistoryForPath(allocator, io, analysis, file.file_path, file.symbols, "ranked file");
+            try attachCurrentLineHistoryForPath(allocator, io, investigation, analysis, file.file_path, file.symbols, "ranked file");
         }
     }
 }
 
-fn attachCurrentLineHistoryForPath(allocator: std.mem.Allocator, io: std.Io, analysis: *model.Analysis, path: []const u8, symbols: []provider.CurrentSymbolEvidence, file_label: []const u8) !void {
+fn attachCurrentLineHistoryForPath(allocator: std.mem.Allocator, io: std.Io, investigation: *const Investigation, analysis: *model.Analysis, path: []const u8, symbols: []provider.CurrentSymbolEvidence, file_label: []const u8) !void {
     if (symbols.len == 0) return;
     if (!symbolsHaveValidLineRanges(symbols)) {
         try attachFailureLineHistory(allocator, symbols, .unknown, .skipped, .low, &.{"current-line Git evidence skipped: no valid current symbol line ranges"});
         return;
     }
 
-    const dirty_out = git_runner.runGitOk(allocator, io, analysis.repo_root, &.{ "status", "--porcelain", "--", path }) catch {
+    const live = investigation.live();
+    const committed = investigation.committed();
+    const dirty_out = investigation.liveStatus(allocator, io, path) catch {
         try attachFailureLineHistoryFmt(allocator, symbols, .unknown, .failed, .low, "current-line Git evidence unavailable: could not check {s} status", .{file_label});
         return;
     };
@@ -43,7 +45,32 @@ fn attachCurrentLineHistoryForPath(allocator: std.mem.Allocator, io: std.Io, ana
         return;
     }
 
-    const rr = git_runner.runGit(allocator, io, analysis.repo_root, &.{ "blame", "--incremental", "--", path }) catch {
+    // Syntax ranges still come from live bytes. Never apply them to a
+    // different integration blob just because the caller's checkout is clean.
+    const pinned_path = try std.fmt.allocPrint(allocator, "{s}:{s}", .{ investigation.head, path });
+    defer allocator.free(pinned_path);
+    const pinned_blob = committed.ok(allocator, io, &.{ "rev-parse", "--verify", "--end-of-options", pinned_path }) catch |err| switch (err) {
+        error.GitFailed => {
+            try attachFailureLineHistory(allocator, symbols, .unknown, .skipped, .low, &.{"current-line Git evidence skipped: path is absent at the integration pin"});
+            return;
+        },
+        else => return err,
+    };
+    defer allocator.free(pinned_blob);
+    const live_blob = live.ok(allocator, io, &.{ "hash-object", "--no-filters", "--", path }) catch |err| switch (err) {
+        error.GitFailed => {
+            try attachFailureLineHistory(allocator, symbols, .unknown, .failed, .low, &.{"current-line Git evidence unavailable: could not verify live file bytes"});
+            return;
+        },
+        else => return err,
+    };
+    defer allocator.free(live_blob);
+    if (!std.mem.eql(u8, live_blob, pinned_blob)) {
+        try attachFailureLineHistory(allocator, symbols, .unknown, .skipped, .low, &.{"current-line Git evidence skipped: live file differs from the integration pin"});
+        return;
+    }
+
+    const rr = committed.run(allocator, io, &.{ investigation.attr_source, "-c", Investigation.attrs_config, "-c", "blame.ignoreRevsFile=", "blame", "--no-textconv", "--incremental", investigation.head, "--", path }) catch {
         try attachFailureLineHistory(allocator, symbols, .unknown, .failed, .low, &.{"current-line Git evidence unavailable: local evidence command failed"});
         return;
     };

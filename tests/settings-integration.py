@@ -41,7 +41,9 @@ with tempfile.TemporaryDirectory(prefix="git-hotspots-settings-") as tmp:
     result = run("--format", "json", "--scope", "all", extra={"GIT_TRACE": str(trace)})
     trace_text = trace.read_text()
     assert trace_text.count("rev-parse --is-bare-repository") == 1
-    assert trace_text.count("rev-parse --show-toplevel") == 1
+    # Discovery binds one root; later multi-field probes verify that binding.
+    assert trace_text.count("rev-parse --show-toplevel\n") == 1
+    assert trace_text.count("git for-each-ref ") == 1
     assert result["analysis"]["scope"]["exclude_prefixes"] == ["b/"]
     assert len(result["results"]) <= 3
     result = run("--format", "json", "--scope", "all", extra={

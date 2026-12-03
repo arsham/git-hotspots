@@ -14,6 +14,8 @@ pub fn renderJson(allocator: std.mem.Allocator, writer: anytype, analysis: model
     try writer.print("  \"analysis\": {{\n", .{});
     try writer.print("    \"history\": {{ \"head\": ", .{});
     try fmt.jsonString(writer, analysis.history.head);
+    try writer.writeAll(", \"integration_branch\": ");
+    try fmt.jsonString(writer, analysis.history.integration_branch);
     try writer.print(", \"head_timestamp\": {d}, ", .{analysis.history.head_timestamp});
     try writer.print("\"range\": ", .{});
     if (analysis.history.range) |r| try fmt.jsonString(writer, r) else try writer.print("null", .{});

@@ -7,13 +7,14 @@ pub const text =
     \\
     \\Hotspots are local Git-history investigation prompts. They point to files
     \\that changed often or recently, carried churn, or repeatedly changed with
-    \\other files in the selected evidence universe.
+    \\other files in the selected evidence universe. The history comes from one
+    \\pinned local integration branch, not the caller's current branch.
     \\
     \\## Score components
     \\
     \\- frequency = change_count * 10
     \\- churn = min((additions + deletions) / 25, 40)
-    \\- recency = 20 at the selected HEAD timestamp; otherwise it decays by age
+    \\- recency = 20 at the integration pin timestamp; otherwise it decays by age
     \\  in days as max(0, 20 - age_days)
     \\- cochange = min(cochange_total * 2, 20)
     \\- total = frequency + churn + recency + cochange
@@ -36,7 +37,7 @@ pub const text =
     \\- dirty worktrees, where ranking uses committed history only
     \\- binary or non-text churn that Git cannot count normally
     \\- large commits whose co-change evidence may be capped or caveated
-    \\- deleted paths or paths not present at HEAD
+    \\- paths not present in the caller's worktree
     \\- Git-detected file rename lineage and scope-partial lineage
     \\
     \\## Scope filters
@@ -106,23 +107,22 @@ pub const text =
     \\
     \\| Language lane | Inspected paths | --symbols provider | --symbols evidence | --symbol-line-history evidence | --historical-symbols evidence | --symbol-relationships evidence | Explicit boundary |
     \\| --- | --- | --- | --- | --- | --- | --- | --- |
-    \\| Zig | .zig | tree-sitter-zig | current working-tree symbols for the matched file | current-line Git evidence for HEAD line ranges | revision-local hunk attribution through tree-sitter-zig when parsing succeeds | public opt-in tree-sitter-zig-relations syntax evidence | no packages, build graph, comptime, generated-code truth, dependencies, semantic moves, true semantic lineage, scoring, or ownership claims |
-    \\| Go | .go | tree-sitter-go | current working-tree symbols for the matched file | current-line Git evidence for HEAD line ranges | revision-local hunk attribution through tree-sitter-go when parsing succeeds | public opt-in tree-sitter-go-relations syntax evidence | no packages, modules, build tags, cgo, dependency graphs, method-set or interface semantics, true semantic lineage, scoring, or ownership claims |
-    \\| Python | .py | tree-sitter-python | current working-tree symbols for the matched file | current-line Git evidence for HEAD line ranges | revision-local hunk attribution through tree-sitter-python when parsing succeeds | public opt-in tree-sitter-python-relations syntax evidence | no imports, packages, virtual environments, dependency graphs, generated-source policy, call-graph truth, scoring, or ownership claims |
-    \\| JavaScript | .js, .mjs, .cjs, admitted .jsx | tree-sitter-javascript | current working-tree symbols for the matched file | current-line Git evidence for HEAD line ranges | revision-local hunk attribution through tree-sitter-javascript when parsing succeeds | public opt-in tree-sitter-javascript-relations syntax evidence | no Node, packages, workspaces, module resolution, TypeScript, TSX, dependency graphs, call-graph truth, scoring, or ownership claims |
-    \\| Lua | .lua | tree-sitter-lua | current working-tree symbols for the matched file | current-line Git evidence for HEAD line ranges | revision-local hunk attribution through tree-sitter-lua when parsing succeeds | public opt-in tree-sitter-lua-relations syntax evidence | no package, require, runtime module resolution, metatables, dynamic table keys, dependency graphs, runtime execution, scoring, or ownership claims |
-    \\| Rust | .rs | tree-sitter-rust | current working-tree symbols for the matched file | current-line Git evidence for HEAD line ranges | revision-local hunk attribution through tree-sitter-rust when parsing succeeds | public opt-in tree-sitter-rust-relations syntax evidence | no Cargo, crates, module resolution, macro expansion output, cfg feature selection, type checking, dependency graphs, call-graph truth, scoring, or ownership claims |
-    \\| TypeScript | .ts, .mts, .cts | tree-sitter-typescript | current working-tree symbols for the matched file | current-line Git evidence for HEAD line ranges | revision-local hunk attribution through tree-sitter-typescript when parsing succeeds | public opt-in tree-sitter-typescript-relations syntax evidence | no packages, workspaces, tsconfig, module resolution, type checking, dependency graphs, cache, call-graph truth, scoring, or ownership claims |
-    \\| TSX | .tsx | tree-sitter-tsx | current working-tree symbols for the matched file | current-line Git evidence for HEAD line ranges | revision-local hunk attribution through tree-sitter-tsx when parsing succeeds | public opt-in tree-sitter-tsx-relations syntax evidence | no React, DOM, packages, type analysis, dependency graphs, cache, call-graph truth, scoring, or ownership claims |
+    \\| Zig | .zig | tree-sitter-zig | current working-tree symbols for the matched file | current-line Git evidence for pinned line ranges | revision-local hunk attribution through tree-sitter-zig when parsing succeeds | public opt-in tree-sitter-zig-relations syntax evidence | no packages, build graph, comptime, generated-code truth, dependencies, semantic moves, true semantic lineage, scoring, or ownership claims |
+    \\| Go | .go | tree-sitter-go | current working-tree symbols for the matched file | current-line Git evidence for pinned line ranges | revision-local hunk attribution through tree-sitter-go when parsing succeeds | public opt-in tree-sitter-go-relations syntax evidence | no packages, modules, build tags, cgo, dependency graphs, method-set or interface semantics, true semantic lineage, scoring, or ownership claims |
+    \\| Python | .py | tree-sitter-python | current working-tree symbols for the matched file | current-line Git evidence for pinned line ranges | revision-local hunk attribution through tree-sitter-python when parsing succeeds | public opt-in tree-sitter-python-relations syntax evidence | no imports, packages, virtual environments, dependency graphs, generated-source policy, call-graph truth, scoring, or ownership claims |
+    \\| JavaScript | .js, .mjs, .cjs, admitted .jsx | tree-sitter-javascript | current working-tree symbols for the matched file | current-line Git evidence for pinned line ranges | revision-local hunk attribution through tree-sitter-javascript when parsing succeeds | public opt-in tree-sitter-javascript-relations syntax evidence | no Node, packages, workspaces, module resolution, TypeScript, TSX, dependency graphs, call-graph truth, scoring, or ownership claims |
+    \\| Lua | .lua | tree-sitter-lua | current working-tree symbols for the matched file | current-line Git evidence for pinned line ranges | revision-local hunk attribution through tree-sitter-lua when parsing succeeds | public opt-in tree-sitter-lua-relations syntax evidence | no package, require, runtime module resolution, metatables, dynamic table keys, dependency graphs, runtime execution, scoring, or ownership claims |
+    \\| Rust | .rs | tree-sitter-rust | current working-tree symbols for the matched file | current-line Git evidence for pinned line ranges | revision-local hunk attribution through tree-sitter-rust when parsing succeeds | public opt-in tree-sitter-rust-relations syntax evidence | no Cargo, crates, module resolution, macro expansion output, cfg feature selection, type checking, dependency graphs, call-graph truth, scoring, or ownership claims |
+    \\| TypeScript | .ts, .mts, .cts | tree-sitter-typescript | current working-tree symbols for the matched file | current-line Git evidence for pinned line ranges | revision-local hunk attribution through tree-sitter-typescript when parsing succeeds | public opt-in tree-sitter-typescript-relations syntax evidence | no packages, workspaces, tsconfig, module resolution, type checking, dependency graphs, cache, call-graph truth, scoring, or ownership claims |
+    \\| TSX | .tsx | tree-sitter-tsx | current working-tree symbols for the matched file | current-line Git evidence for pinned line ranges | revision-local hunk attribution through tree-sitter-tsx when parsing succeeds | public opt-in tree-sitter-tsx-relations syntax evidence | no React, DOM, packages, type analysis, dependency graphs, cache, call-graph truth, scoring, or ownership claims |
     \\| Unsupported current files | all other paths | unsupported fallback | provider reports unsupported and keeps inspected file evidence | no current-line evidence | file-level fallback only when retained by historical attribution | unsupported | no parser diagnostics, source snippets, parsed symbols, relationship support, or scoring claims |
     \\
     \\--symbol-line-history is opt-in and requires --symbols. It adds
     \\current-line Git evidence for current Zig, Go, Python, JavaScript, Lua,
-    \\Rust, TypeScript, or TSX symbol line ranges using one local current-line
-    \\Git evidence command per supported retained ranked file, or for the
-    \\inspected file when --inspect PATH is present. Current-line evidence is
-    \\collected only when current ranges are valid and the current file is clean.
-    \\Current-line evidence is for the lines occupied by a symbol at HEAD.
+    \\Rust, TypeScript, or TSX symbol line ranges for supported retained ranked
+    \\files, or for the inspected file when --inspect PATH is present. Current-line
+    \\evidence is collected only when current ranges are valid, the live file is
+    \\clean, and its bytes match the blob at the integration pin.
     \\It is not true symbol history, historical identity tracking, or git log -L.
     \\It reports commit-count and timestamp summaries without author identities,
     \\commit messages, source snippets, remotes, or absolute paths. This is not
@@ -153,7 +153,7 @@ pub const text =
     \\- file hotspots choose candidate files from frequency, churn, recency, and
     \\  co-change evidence
     \\- --symbols describes current working-tree structure for supported files
-    \\- --symbol-line-history adds Git context for current HEAD line ranges
+    \\- --symbol-line-history adds Git context for pinned line ranges
     \\- --historical-symbols adds revision-local hunk attribution with fallback
     \\- --symbol-relationships suggests bounded syntax-adjacent code to inspect
     \\
@@ -180,7 +180,7 @@ test "explanation includes exact scoring snippets" {
     inline for (.{
         "frequency = change_count * 10",
         "churn = min((additions + deletions) / 25, 40)",
-        "recency = 20 at the selected HEAD timestamp",
+        "recency = 20 at the integration pin timestamp",
         "max(0, 20 - age_days)",
         "cochange = min(cochange_total * 2, 20)",
         "total = frequency + churn + recency + cochange",
@@ -215,7 +215,7 @@ test "explanation includes confidence and non-claim boundaries" {
         "| Rust | .rs |",
         "| TSX | .tsx |",
         "Unsupported current files",
-        "current-line Git evidence for HEAD line ranges",
+        "current-line Git evidence for pinned line ranges",
         "--historical-symbols evidence",
         "--symbol-relationships evidence",
         "not true symbol history, historical identity tracking, or git log -L",
@@ -229,7 +229,7 @@ test "explanation includes confidence and non-claim boundaries" {
         "public opt-in tree-sitter-go-relations syntax evidence",
         "public opt-in tree-sitter-lua-relations syntax evidence",
         "public opt-in tree-sitter-typescript-relations syntax evidence",
-        "| Zig | .zig | tree-sitter-zig | current working-tree symbols for the matched file | current-line Git evidence for HEAD line ranges | revision-local hunk attribution through tree-sitter-zig when parsing succeeds | public opt-in tree-sitter-zig-relations syntax evidence |",
+        "| Zig | .zig | tree-sitter-zig | current working-tree symbols for the matched file | current-line Git evidence for pinned line ranges | revision-local hunk attribution through tree-sitter-zig when parsing succeeds | public opt-in tree-sitter-zig-relations syntax evidence |",
     }) |snippet| {
         try std.testing.expect(std.mem.indexOf(u8, text, snippet) != null);
     }

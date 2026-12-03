@@ -30,7 +30,12 @@ pub fn main(init: std.process.Init.Minimal) !void {
     defer stderr.flush() catch {};
 
     const env = try init.environ.createMap(arena);
-    try app.run(allocator, io, env, args, stdout, stderr);
+    const code = try app.run(allocator, io, env, args, stdout, stderr);
+    if (code != 0) {
+        try stdout.flush();
+        try stderr.flush();
+        std.process.exit(code);
+    }
 }
 
 test {

@@ -145,6 +145,7 @@ pub fn markdownText(writer: anytype, value: []const u8) !void {
         '-' => try writer.writeAll("\\-"),
         '!' => try writer.writeAll("\\!"),
         '|' => try writer.writeAll("\\|"),
+        '<' => try writer.writeAll("\\<"),
         '>' => try writer.writeAll("\\>"),
         '\n' => try writer.writeAll("\\n"),
         '\r' => try writer.writeAll("\\r"),
@@ -178,8 +179,8 @@ test "json string escapes paths" {
 test "markdown text escapes markdown and control characters" {
     var aw: std.Io.Writer.Allocating = .init(std.testing.allocator);
     defer aw.deinit();
-    try markdownText(&aw.writer, "# [a|b] `x`\t\\q\x01");
-    try std.testing.expectEqualStrings("\\# \\[a\\|b\\] \\`x\\`\\t\\\\q\\x01", aw.written());
+    try markdownText(&aw.writer, "# [a|b] `x` <tag>\t\\q\x01");
+    try std.testing.expectEqualStrings("\\# \\[a\\|b\\] \\`x\\` \\<tag\\>\\t\\\\q\\x01", aw.written());
 }
 
 test "caveat renderers preserve order while removing duplicates" {

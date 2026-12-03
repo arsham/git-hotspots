@@ -16,7 +16,23 @@ pub const Context = struct {
     git_id: Identity,
     common_id: Identity,
 
-    pub fn init(a: Allocator, io: Io, command_dir: []const u8, root: []const u8) !Context {
+    pub fn discover(a: Allocator, io: Io, repo_path: []const u8) !Context {
+        // Git treats -C with an empty argument as staying in the current directory.
+        const command_dir = Io.Dir.cwd().realPathFileAlloc(io, if (repo_path.len == 0) "." else repo_path, a) catch |err| switch (err) {
+            error.OutOfMemory, error.Canceled => return err,
+            else => return error.NotGitRepository,
+        };
+        const bare = git_runner.runGitOk(a, io, command_dir, &.{ "rev-parse", "--is-bare-repository" }) catch |err| switch (err) {
+            error.GitFailed => return error.NotGitRepository,
+            else => return err,
+        };
+        if (std.mem.eql(u8, bare, "true\n")) return error.BareRepository;
+        const top = git_runner.runGitOk(a, io, command_dir, &.{ "rev-parse", "--show-toplevel" }) catch |err| switch (err) {
+            error.GitFailed => return error.NotGitRepository,
+            else => return err,
+        };
+        // Only the last LF is the delimiter; the path can itself contain LF.
+        const root = std.mem.cutSuffix(u8, top, "\n") orelse return error.NotGitRepository;
         const output = try git_runner.runGitOk(a, io, command_dir, &.{ "rev-parse", "--absolute-git-dir" });
         const git_dir = std.mem.cutSuffix(u8, output, "\n") orelse return error.NotGitRepository;
         if (!std.fs.path.isAbsolute(root) or !std.fs.path.isAbsolute(git_dir)) return error.NotGitRepository;

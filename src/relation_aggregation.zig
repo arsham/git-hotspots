@@ -568,7 +568,7 @@ fn makeAnalysis(allocator: std.mem.Allocator, repo_root: []const u8, results: []
     return .{
         .allocator = allocator,
         .repo_root = try allocator.dupe(u8, repo_root),
-        .history = .{ .head = try allocator.dupe(u8, "fixture-head"), .head_timestamp = 1, .range = null, .is_shallow = false, .is_partial = false, .dirty_worktree = false, .commit_count = 1 },
+        .history = .{ .head = try allocator.dupe(u8, "fixture-head"), .integration_branch = try allocator.dupe(u8, "main"), .head_timestamp = 1, .range = null, .is_shallow = false, .is_partial = false, .dirty_worktree = false, .commit_count = 1 },
         .scope = .{ .selected_scope = .all, .filters_active = false, .include_prefixes = try emptySlice([]const u8, allocator), .exclude_prefixes = try emptySlice([]const u8, allocator), .outside_include_path_count = 0, .outside_include_change_count = 0, .excluded_path_count = 0, .excluded_change_count = 0 },
         .results = results,
         .caveats = try emptySlice([]const u8, allocator),

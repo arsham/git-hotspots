@@ -31,7 +31,11 @@ For task-specific detail:
   `tools/check-settings-facts.py` checks those facts against schemas, help and
   the manual. Settings integration compares schema path constraints with
   executable validation on accepted and rejected values.
-- `src/git.zig` is the public local file-history analysis facade.
+- `src/git_investigation.zig` selects the branch, resolves immutable history
+  bounds, and prepares the local-only Git environment. `src/git_metadata_context.zig`
+  provides an unregistered bare metadata view for committed Git commands.
+  `src/repo_context.zig` binds discovery and live inputs to the caller. `src/git.zig` is the
+  local file-history analysis facade.
 - `src/modules.zig` owns `--modules` and `--module NAME`: settings validation,
   historical-path tallies, inspect-link checks and both module report formats.
   It shares the bounded Git streaming transport in `src/git_log.zig`, not the
@@ -90,6 +94,29 @@ hooks, or packaging work as part of a docs/help-only change.
 
 ## Report and provider boundaries
 
+One investigation carries the selected local branch, full object ID and optional
+full-ID range through timestamps, file and module history, module inspect-link
+replay and batch recovery. Never resolve the integration ref again within a
+run. Shared selection reads only the repository's common `config` file without
+following includes. `--since` accepts local tags, unambiguous object IDs and
+integration aliases, not other local heads. Its lower bound must be a provable
+ancestor. A private temporary directory supplies a detached placeholder `HEAD`
+and `commondir` for all committed Git commands. Git reads the real shared
+objects, refs, shallow boundary and repository-wide config without loading any
+checkout's `config.worktree` or `includeIf.onbranch`. Committed producers run
+from the shared Git directory, not from any checkout, so relative Git options
+cannot pick up a topic file. This is not a checkout or registered worktree. Status is separate, read-only live metadata; configured
+clean/process helpers are disabled and filter normalisation can affect what
+looks dirty. Status detects Gitlink commit changes but does not descend into
+submodule worktrees, which may configure their own helpers.
+
+Committed diffs use the integration tree for `.gitattributes`, not the caller's
+files or index. System and user attribute files are disabled for these diffs;
+repository-shared `info/attributes` can still apply. Replace refs and grafts
+do not alter the committed walk. Missing objects never trigger Git transport.
+Project settings, mappings, size, confidence caveats,
+dirty status and current providers still have live inputs.
+
 File-level local Git-history evidence is the product truth. Provider output is
 optional current-file enrichment for ranked files with `--symbols`, optional
 current-line evidence with `--symbol-line-history`, optional historical hunk
@@ -134,7 +161,7 @@ The current public matrix is:
 
 Public docs should present file, current-symbol, current-line, historical-symbol,
 and relationship evidence as complementary local investigation prompts. A safe
-workflow is: file hotspots choose candidates, current symbols describe the HEAD
+workflow is: file hotspots choose candidates, current symbols describe the live
 shape, current-line evidence adds Git context for current ranges, historical
 symbols attribute changed hunks with revision-local fallback, and relationships
 suggest bounded syntax-adjacent code to inspect. Do not describe any provider
@@ -247,7 +274,8 @@ and JSON evidence, drills via returned identifiers and covers a shallow clone.
 The validation smoke uses a disposable local clone of this repository's
 committed history so untracked project settings do not affect the gate.
 Set `MODULE_BASELINE_EXE` to a baseline executable to compare the pinned
-fixture's ordinary file JSON byte-for-byte with and without saved settings.
+fixture's ordinary file JSON with and without saved settings. The optional
+pre-selection comparison ignores only the added `integration_branch` field.
 To provide a separate fixture for a help-only investigation, run
 `sh tests/fixtures/module-repo.sh PATH` with a new destination directory.
 
@@ -256,8 +284,9 @@ To provide a separate fixture for a help-only investigation, run
 `tools/history-baseline.py` measures the full project-scope history report with
 its displayed ranking bounded to ten files, followed by `--inspect` of the first
 returned file. Both use JSON, progress and new processes, without optional
-providers or an application cache. The tool checks the clean, complete input
-and its full HEAD before and after every sample. It compares SHA-256 digests of
+providers or an application cache. The tool requires a clean, complete checkout
+of the full pin, checks it before and after each sample, and verifies that the
+reported integration pin matches. It compares SHA-256 digests of
 complete output bytes within each series; a private oracle checks across series.
 The oracle contains a commit ID and output digests: keep it in private scratch,
 never publish it. A changed input or report fails the comparison. Do not use
@@ -282,8 +311,9 @@ python3 tests/history-baseline.py zig-out/bin/git-hotspots
 ```
 
 For real histories, clone locally with hooks disabled and no hardlinks, pin a
-full commit in each disposable clone, and ensure neither clone is shallow,
-partial, dirty or configured with project settings. Use the same executable,
+full commit in each disposable clone, and choose a local integration branch
+at that pin in each clone. Ensure neither clone is shallow, partial, dirty or
+configured with project settings. Use the same executable,
 settings, scope and output mode for comparisons. Disable lazy fetching and
 network protocols; do not run tools in the source repositories. Keep clone
 paths, private pins, oracles and raw output out of retained evidence. The
@@ -339,11 +369,11 @@ Git enumerates the pinned walk and produces the same numstat evidence in
 256-commit batches. Up to four workers run at once, limited by CPU affinity and
 visible cgroup v2 quota. A batch is limited to 512 KiB and the whole tentative
 stream to 4 MiB. Discovery and rechecking each have a 600 ms budget inside the
-attempt's eight-second deadline. External attribute checks precede worktree
-path enumeration. Nothing is fed to the parser until all batches pass order,
-byte and repository checks. A failed attempt discards its output and starts a
-new serial scan without fetching, using the same verified checkout as settings
-resolution.
+attempt's eight-second deadline. Eligibility checks Git configuration, the
+repository graph and the pinned tree, not the topic's history or attributes.
+Dirtiness is sampled separately before admission. Nothing reaches the parser
+until all batches pass order, byte and committed-context checks. A failed attempt discards its output and starts a serial scan with the
+original pin and bounds, without fetching or reopening branch selection.
 
 This is intentionally limited to clean, ordinary inspections from the root of
 an eligible Linux checkout. File reports, revision ranges, modules, optional
@@ -357,8 +387,9 @@ python3 tests/inspect-batches.py zig-out/bin/git-hotspots --deadline
 ```
 
 This local fixture exercises both producers, verifies table, Markdown and JSON
-byte equality, and checks failure, bounds and reaping without needing private
-history. To compare builds on the pinned real inputs, use the same public
+byte equality, and checks ref moves, failure, bounds and reaping without needing
+private history. `tests/integration-branch.py` independently checks selection,
+worktree views, attributes, range resolution, and moves between Git operations. To compare builds on the pinned real inputs, use the same public
 version in ReleaseFast build artefacts so the report's tool version does not
 mask evidence equality. Warm both executables, then alternate order within
 matched pairs and reverse the starting order for the second series. Time

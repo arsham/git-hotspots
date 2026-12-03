@@ -1,6 +1,7 @@
 const std = @import("std");
 const git_hunks = @import("git_hunks.zig");
 const model = @import("model.zig");
+const Investigation = @import("git_investigation.zig").Investigation;
 const historical_symbol_attribution = @import("historical_symbol_attribution.zig");
 
 pub const Options = struct {
@@ -11,6 +12,7 @@ pub const Options = struct {
 pub fn attach(
     allocator: std.mem.Allocator,
     io: std.Io,
+    investigation: *const Investigation,
     analysis: *model.Analysis,
     options: Options,
 ) !void {
@@ -18,12 +20,13 @@ pub fn attach(
         report.deinit(allocator);
         analysis.historical_symbol_report = null;
     }
-    analysis.historical_symbol_report = try build(allocator, io, analysis.*, options);
+    analysis.historical_symbol_report = try build(allocator, io, investigation, analysis.*, options);
 }
 
 pub fn build(
     allocator: std.mem.Allocator,
     io: std.Io,
+    investigation: *const Investigation,
     analysis: model.Analysis,
     options: Options,
 ) !model.HistoricalSymbolReport {
@@ -41,7 +44,7 @@ pub fn build(
         try appendOwnedCaveat(allocator, &caveats, "candidate file bound exceeded; trailing retained ranked-file candidates skipped");
     }
 
-    var aggregates = try historical_symbol_attribution.analyze(allocator, io, analysis.repo_root, candidates, options.attribution);
+    var aggregates = try historical_symbol_attribution.analyze(allocator, io, investigation, candidates, options.attribution);
     errdefer historical_symbol_attribution.deinitAggregateRecords(allocator, aggregates);
 
     const aggregate_bound_exceeded = try applyAggregateRecordBound(allocator, &caveats, &aggregates, options.max_aggregate_records);
@@ -176,10 +179,16 @@ test "integrated historical symbol pipeline uses retained ranked-file candidates
     }
 
     const git = @import("git.zig");
-    var analysis = try git.analyze(allocator, io, .{ .repo_path = repo, .limit = 10, .scope = .all }, null, null);
+    var arena = std.heap.ArenaAllocator.init(allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const env: std.process.Environ.Map = .init(a);
+    const investigation = try Investigation.select(a, io, repo, null, &env);
+    defer investigation.deinit(io);
+    var analysis = try git.analyze(allocator, io, .{ .repo_path = repo, .limit = 10, .scope = .all }, &investigation, null);
     defer analysis.deinit();
 
-    try attach(allocator, io, &analysis, .{ .attribution = .{ .bounds = .{ .max_blob_bytes = 180 }, .max_sample_commits = 2 } });
+    try attach(allocator, io, &investigation, &analysis, .{ .attribution = .{ .bounds = .{ .max_blob_bytes = 180 }, .max_sample_commits = 2 } });
     const report = analysis.historical_symbol_report.?;
     try std.testing.expectEqual(report.candidate_path_count, report.retained_candidate_path_count);
     try std.testing.expect(report.aggregates.len > 0);
@@ -205,7 +214,7 @@ test "integrated historical symbol pipeline uses retained ranked-file candidates
     try std.testing.expect(recordContainsCaveat(unattributed, "unattributed hunk fallback"));
 
     const first_sort_key = report.aggregates[0].sort_key;
-    var second = try build(allocator, io, analysis, .{ .attribution = .{ .bounds = .{ .max_blob_bytes = 180 }, .max_sample_commits = 2 } });
+    var second = try build(allocator, io, &investigation, analysis, .{ .attribution = .{ .bounds = .{ .max_blob_bytes = 180 }, .max_sample_commits = 2 } });
     defer second.deinit(allocator);
     try std.testing.expectEqual(report.aggregates.len, second.aggregates.len);
     try std.testing.expectEqualStrings(first_sort_key, second.aggregates[0].sort_key);
@@ -224,10 +233,16 @@ test "integrated historical symbol pipeline applies internal bounds" {
     }
 
     const git = @import("git.zig");
-    var analysis = try git.analyze(allocator, io, .{ .repo_path = repo, .limit = 10, .scope = .all }, null, null);
+    var arena = std.heap.ArenaAllocator.init(allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const env: std.process.Environ.Map = .init(a);
+    const investigation = try Investigation.select(a, io, repo, null, &env);
+    defer investigation.deinit(io);
+    var analysis = try git.analyze(allocator, io, .{ .repo_path = repo, .limit = 10, .scope = .all }, &investigation, null);
     defer analysis.deinit();
 
-    try attach(allocator, io, &analysis, .{
+    try attach(allocator, io, &investigation, &analysis, .{
         .attribution = .{
             .bounds = .{ .max_candidate_files = 1, .max_commits = 1, .max_changed_files = 1, .max_hunks_per_file = 1, .max_blob_bytes = 64 },
             .max_sample_commits = 1,
@@ -297,17 +312,23 @@ test "inspect analysis does not reintroduce other ranked file candidates" {
     }
 
     const git = @import("git.zig");
-    var analysis = try git.analyze(allocator, io, .{ .repo_path = repo, .inspect_path = "src/renamed.zig", .scope = .all }, null, null);
+    var arena = std.heap.ArenaAllocator.init(allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const env: std.process.Environ.Map = .init(a);
+    const investigation = try Investigation.select(a, io, repo, null, &env);
+    defer investigation.deinit(io);
+    var analysis = try git.analyze(allocator, io, .{ .repo_path = repo, .inspect_path = "src/renamed.zig", .scope = .all }, &investigation, null);
     defer analysis.deinit();
     try std.testing.expectEqual(@as(usize, 1), analysis.results.len);
 
-    try attach(allocator, io, &analysis, .{ .attribution = .{ .bounds = .{ .max_blob_bytes = 180 } } });
+    try attach(allocator, io, &investigation, &analysis, .{ .attribution = .{ .bounds = .{ .max_blob_bytes = 180 } } });
     const report = analysis.historical_symbol_report.?;
     try std.testing.expect(findRecord(report.aggregates, "notes.txt", null) == null);
     try std.testing.expect(findRecord(report.aggregates, "bin/blob.bin", null) == null);
 }
 
-test "this repository smoke exercises internal historical symbol integration" {
+test "public fixture exercises bounded internal historical symbol integration" {
     const allocator = std.testing.allocator;
     var threaded: std.Io.Threaded = .init(allocator, .{});
     defer threaded.deinit();
@@ -315,10 +336,16 @@ test "this repository smoke exercises internal historical symbol integration" {
 
     const git = @import("git.zig");
     const include_prefixes = [_][]const u8{"src/"};
-    var analysis = try git.analyze(allocator, io, .{ .repo_path = ".", .limit = 3, .include_prefixes = &include_prefixes }, null, null);
+    var arena = std.heap.ArenaAllocator.init(allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const env: std.process.Environ.Map = .init(a);
+    const investigation = try Investigation.select(a, io, "fixtures/symbols", null, &env);
+    defer investigation.deinit(io);
+    var analysis = try git.analyze(allocator, io, .{ .repo_path = "fixtures/symbols", .limit = 3, .include_prefixes = &include_prefixes }, &investigation, null);
     defer analysis.deinit();
 
-    try attach(allocator, io, &analysis, .{
+    try attach(allocator, io, &investigation, &analysis, .{
         .attribution = .{ .bounds = .{ .max_candidate_files = 2, .max_commits = 4, .max_changed_files = 16, .max_hunks_per_file = 8, .max_blob_bytes = 8192 }, .max_sample_commits = 2 },
         .max_aggregate_records = 8,
     });

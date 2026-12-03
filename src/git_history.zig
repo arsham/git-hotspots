@@ -154,8 +154,9 @@ pub fn appendResult(allocator: std.mem.Allocator, io: std.Io, out: *std.array_li
 
     const full = try std.fs.path.join(allocator, &.{ repo_root, agg.path });
     defer allocator.free(full);
+    // File sizes remain live; a missing path here says nothing about the pin.
     const size = try currentSize(allocator, io, full);
-    if (size == null) try addCaveat(allocator, &row_caveats, "path is deleted or not present at HEAD");
+    if (size == null) try addCaveat(allocator, &row_caveats, "path is not present in the caller's worktree");
 
     var cc_list = std.array_list.Managed(model.CoChange).init(allocator);
     errdefer {

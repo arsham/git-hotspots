@@ -15,8 +15,19 @@ pub const usage =
     \\  --repo PATH       Local Git worktree to analyse (default: .)
     \\  --limit N         Maximum ranked rows to emit (default: 10)
     \\  --format FORMAT   table, json, or markdown (default: table)
-    \\  --since REV       Analyse commits after REV through HEAD
+    \\  --since REV       Analyse commits after REV through the integration pin
+    \\                    HEAD~1 means the pin's first parent, not caller HEAD.
+    \\                    Use the selected branch, a local tag, or a commit ID.
+    \\                    REV must be an ancestor; A..B must end at the pin.
     \\  --progress        Write opt-in coarse analysis progress to stderr
+    \\
+    \\Integration branch:
+    \\  Use the sole local main or master, or set a literal local branch name
+    \\  in shared repository config: git config --local git-hotspots.integrationBranch trunk
+    \\  History uses one full commit pin and private temporary Git metadata outside
+    \\  the input repository, not the checkout's Git config. No checkout or fetch.
+    \\  Project settings, file sizes and current providers still read the caller's worktree.
+    \\  Committed history requires Git with --attr-source support.
     \\
     \\Scope and filters:
     \\  --scope VALUE     project (default) or all; project excludes the literal
@@ -72,12 +83,12 @@ pub const usage =
     \\  --symbol-line-history
     \\                    With --symbols, add opt-in current-line
     \\                    Git evidence for current Zig, Go, Python, JavaScript,
-    \\                    Lua, Rust, TypeScript, or TSX symbol line ranges at HEAD; not true
-    \\                    symbol history, lineage, scoring, or ownership
+    \\                    Lua, Rust, TypeScript, or TSX symbol line ranges that match
+    \\                    the integration pin; not symbol history, lineage, or ownership
     \\  --historical-symbols
     \\                    With --symbols, add opt-in true historical hunk attribution
     \\                    for retained ranked-file candidates; separate from current
-    \\                    working-tree symbols and current-line HEAD evidence; does not
+    \\                    working-tree symbols and current-line evidence; does not
     \\                    affect score, rank, lineage, confidence, or file-level evidence
     \\  --symbol-relationships
     \\                    With --symbols, add opt-in bounded local relation evidence for
@@ -127,8 +138,8 @@ pub const usage =
     \\  Rust support is current syntax evidence only: no Cargo, crates, module
     \\  resolution, macro expansion, cfg/feature evaluation, type checking,
     \\  dependency graphs, or semantic Rust analysis.
-    \\  --symbol-line-history adds current-line Git evidence for HEAD symbol
-    \\  ranges only; it is not true symbol history, lineage, scoring, or ownership.
+    \\  --symbol-line-history adds current-line Git evidence for integration-pin
+    \\  line ranges; it is not true symbol history, lineage, scoring, or ownership.
     \\  --historical-symbols adds true historical hunk attribution for retained
     \\  ranked-file candidates only; it is not semantic lineage, reference/use
     \\  analysis, ownership, bug prediction, scoring replacement, or ranking input.
@@ -141,7 +152,7 @@ pub const usage =
     \\
     \\Evidence workflow:
     \\  Start with file hotspots, add --symbols for current structure, add
-    \\  --symbol-line-history for HEAD line-range Git context, use
+    \\  --symbol-line-history for pinned line-range Git context, use
     \\  --historical-symbols for revision-local hunk attribution, and add
     \\  --symbol-relationships for bounded syntax-adjacent inspection prompts.
     \\  These layers keep local provenance and do not change ranking, scoring,

@@ -37,6 +37,11 @@ def main():
         (repo / "untracked").write_text("changed")
         assert b"not clean" in run(success=False).stderr
         (repo / "untracked").unlink()
+        subprocess.run(["git", "-C", str(repo), "branch", "other", "HEAD~1"], check=True)
+        config = ["git", "-C", str(repo), "config", "--local"]
+        subprocess.run([*config, "git-hotspots.integrationBranch", "other"], check=True)
+        assert b"reported integration commit does not match" in run(success=False).stderr
+        subprocess.run([*config, "--unset", "git-hotspots.integrationBranch"], check=True)
         subprocess.run(["git", "-C", str(repo), "checkout", "--quiet", "HEAD~1"], check=True)
         assert b"HEAD changed" in run(success=False).stderr
     print("history baseline fixture checks passed")

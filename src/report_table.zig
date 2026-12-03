@@ -8,6 +8,9 @@ const relation_summary = @import("report_relation_summary.zig");
 
 pub fn renderTable(allocator: std.mem.Allocator, writer: anytype, analysis: model.Analysis) !void {
     try writer.print("git-hotspots: file-level Git-history investigation prompts\n", .{});
+    try writer.writeAll("integration branch: ");
+    try fmt.jsonString(writer, analysis.history.integration_branch);
+    try writer.print("; pin {s}\n", .{analysis.history.head});
     try writer.print("commits={d} shallow={} partial={} dirty={} auto_fetch=false\n", .{ analysis.history.commit_count, analysis.history.is_shallow, analysis.history.is_partial, analysis.history.dirty_worktree });
     if (analysis.scope.filters_active) {
         try writer.print("scope: selected={s} include_prefixes=", .{model.scopePresetName(analysis.scope.selected_scope)});

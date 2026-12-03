@@ -586,7 +586,7 @@ assert 'No result evidence to show.' in include_empty, 'empty include evidence n
 edge_text = read(edge)
 assert 'weird/tab\\tname.txt' in edge_text, 'tab path was not escaped deterministically'
 assert 'glob/\\[literal\\]\\*.txt' in edge_text, 'glob-like path markdown escaping missing'
-assert 'path is deleted or not present at HEAD' in edge_text, 'deleted-file caveat missing'
+assert "path is not present in the caller's worktree" in edge_text, 'missing live-file caveat missing'
 assert 'binary or non\\-text churn unavailable for some changes' in edge_text, 'binary caveat missing'
 edge_inspect_text = read(edge_inspect)
 assert '## Inspect' in edge_inspect_text, 'edge inspect section missing'
@@ -661,6 +661,9 @@ explain_output_checks() {
   grep -q -- '--local-lsp' "$help_out" || return 1
   grep -q -- '--modules ' "$help_out" || return 1
   grep -q -- '--module NAME' "$help_out" || return 1
+  grep -Fq -- 'git config --local git-hotspots.integrationBranch trunk' "$help_out" || return 1
+  grep -Fq -- "HEAD~1 means the pin's first parent, not caller HEAD" "$help_out" || return 1
+  grep -Fq -- 'private temporary Git metadata' "$help_out" || return 1
   grep -Fq -- '.git-hotspots.json' "$help_out" || return 1
   grep -q -- '--scope VALUE' "$help_out" || return 1
   grep -q -- 'project (default) or all' "$help_out" || return 1
@@ -1180,7 +1183,7 @@ allowed = (
     'tree-sitter-tsx-relations',
     'run_budgeted_json CURRENT_SYMBOLS',
     'run_budgeted_json HISTORICAL_SYMBOLS',
-    'current-line Git evidence for HEAD line ranges',
+    'current-line Git evidence for pinned line ranges',
     'runtime dependency scan: python3 source scan',
 )
 
@@ -1271,6 +1274,12 @@ run_timed_json() {
       return 1
       ;;
   esac
+}
+
+smoke_checkout() {
+  git -c core.hooksPath=/dev/null clone --local --no-hardlinks --quiet -- "$1" "$2" > /dev/null 2>&1 &&
+    git -C "$2" update-ref refs/heads/validation-integration HEAD > /dev/null 2>&1 &&
+    git -C "$2" config --local git-hotspots.integrationBranch validation-integration
 }
 
 fixture_json_checks() {
@@ -1795,7 +1804,7 @@ PY
   grep -Fq -- '"failure": "ok"' "$LUA_LINE_HISTORY_UNRELATED_JSON" || return 1
   git -C fixtures/lua-symbols checkout -q -- src/other.lua
   if sh -c 'tmp=$(mktemp -d); git init -q -b main "$tmp" && "$0" --repo "$tmp" --inspect src/example.lua --symbols --symbol-line-history --format json' "$EXE" > "$ARTIFACT_DIR/lua-line-history-no-history.out" 2> "$ARTIFACT_DIR/lua-line-history-no-history.err"; then return 1; fi
-  grep -q -- 'repository has no commits' "$ARTIFACT_DIR/lua-line-history-no-history.err" || return 1
+  grep -q -- 'no local main or master branch exists' "$ARTIFACT_DIR/lua-line-history-no-history.err" || return 1
   python3 - "$LUA_SYMBOLS_JSON" "$LUA_LINE_HISTORY_JSON" "$LUA_LINE_HISTORY_SHALLOW_JSON" "$LUA_LINE_HISTORY_PARTIAL_JSON" "$LUA_LINE_HISTORY_EMPTY_JSON" "$LUA_LINE_HISTORY_INVALID_JSON" "$LUA_LINE_HISTORY_GENERATED_JSON" "$LUA_LINE_HISTORY_DYNAMIC_JSON" "$LUA_LINE_HISTORY_METATABLE_JSON" "$LUA_LINE_HISTORY_EMBEDDED_JSON" "$LUA_LINE_HISTORY_SYMLINK_JSON" "$LUA_LINE_HISTORY_LARGE_JSON" "$LUA_LINE_HISTORY_MISSING_JSON" "$LUA_LINE_HISTORY_ALIAS_JSON" "$LUA_LINE_HISTORY_DIRTY_JSON" "$LUA_LINE_HISTORY_UNRELATED_JSON" <<'PY'
 import json, sys
 symbols, line, shallow, partial, empty, invalid, generated, dynamic, metatable, embedded, symlink, large, missing, alias, dirty, unrelated = [json.load(open(path, encoding='utf-8')) for path in sys.argv[1:]]
@@ -1946,11 +1955,11 @@ PY2
   "$EXE" --repo fixtures/edge --inspect 'weird/tab\tname.txt' --format json > "$EDGE_INSPECT_TAB_JSON" || return 1
   if "$EXE" --repo fixtures/basic --progress --since does-not-exist > "$ARTIFACT_DIR/progress-invalid-since.out" 2> "$ARTIFACT_DIR/progress-invalid-since.err"; then return 1; fi
   grep -q -- 'progress: checking repository' "$ARTIFACT_DIR/progress-invalid-since.err" || return 1
-  grep -q -- '--since must name' "$ARTIFACT_DIR/progress-invalid-since.err" || return 1
+  grep -q -- '--since must resolve to an ancestor' "$ARTIFACT_DIR/progress-invalid-since.err" || return 1
   "$EXE" --repo fixtures/shallow --format json > "$SHALLOW_JSON" || return 1
   "$EXE" --repo fixtures/partial --format json > "$PARTIAL_JSON" || return 1
   # Use the same committed history without reading untracked personal project settings.
-  git clone --quiet --no-hardlinks -- "$ROOT" "$ARTIFACT_DIR/self-repo" || return 1
+  smoke_checkout "$ROOT" "$ARTIFACT_DIR/self-repo" || return 1
   "$EXE" --repo "$ARTIFACT_DIR/self-repo" --format json > "$SELF_JSON" || return 1
   "$EXE" --repo "$ARTIFACT_DIR/self-repo" --format markdown > "$SELF_MARKDOWN" || return 1
   "$EXE" --repo "$ARTIFACT_DIR/self-repo" --exclude-prefix .flow/ --limit 10 --format json > "$SELF_SCOPED_JSON" || return 1
@@ -2031,10 +2040,12 @@ real_repo_smoke() {
   label=$1
   repo=$2
   safe_label "$label" || { fail_rung "real repo smoke $label" "label must use only letters, digits, dot, underscore, or hyphen"; return 1; }
-  if ! git -C "$repo" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
-    fail_rung "real repo smoke $label" "repository argument is not a Git worktree"
+  copy=$(mktemp -d "$ARTIFACT_DIR/smoke.XXXXXX")
+  if ! smoke_checkout "$repo" "$copy"; then
+    fail_rung "real repo smoke $label" "could not make a disposable local checkout"
     return 1
   fi
+  repo=$copy
 
   table_out=$(mktemp "$ARTIFACT_DIR/table.XXXXXX")
   json_out=$(mktemp "$ARTIFACT_DIR/real.XXXXXX.json")
@@ -2523,6 +2534,7 @@ else
   fail_rung "runtime dependency scan" "forbidden runtime dependency command detected or python3 unavailable"
 fi
 
+run_quiet "selected integration branch, pinned range and ref moves" python3 -B tests/integration-branch.py "$EXE"
 run_quiet "saved module Git oracle and drill-down" python3 tests/module-investigation.py "$EXE" "$ARTIFACT_DIR"
 run_quiet "uncached history baseline fixture" python3 tests/history-baseline.py "$EXE"
 run_quiet "bounded inspection batches and serial recovery" python3 tests/inspect-batches.py "$EXE"

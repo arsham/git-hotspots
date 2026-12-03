@@ -1,4 +1,5 @@
 git-hotspots: file-level Git-history investigation prompts
+integration branch: "main"; pin f60b6c476b88d8c0092d41831e433a942015557d
 commits=3 shallow=false partial=false dirty=false auto_fetch=false
 scope: selected=project include_prefixes=[] exclude_prefixes=[.flow/,.zig-cache/,zig-out/,target/,node_modules/,dist/,build/,coverage/] outside_include_paths=0 outside_include_changes=0 excluded_paths=0 excluded_changes=0
 inspect: requested=src/current.zig matched=src/current.zig rank=1

@@ -63,12 +63,16 @@ def run_workload(exe, repo, pin, env, args, repeats):
         if process.returncode:
             raise ValueError("benchmark command failed; no raw output retained")
         check_input(repo, pin, env)
+        report = json.loads(output)
+        history = report["analysis"]["history"]
+        if history["head"] != pin or not history["integration_branch"]:
+            raise ValueError("reported integration commit does not match the input pin")
         current = hashlib.sha256(output).digest()
         if digest is not None and current != digest:
             raise ValueError("report evidence changed between samples")
         digest = current
         if index == 0:
-            first_output = json.loads(output)
+            first_output = report
         phases = {name.decode(): int(value) for name, value in re.findall(
             rb"^progress: phase ([a-z-]+) ([0-9]+)ms$", progress, re.MULTILINE)}
         done = re.search(rb"^progress: done in ([0-9]+)ms$", progress, re.MULTILINE)
@@ -86,7 +90,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--exe", type=Path, required=True)
     parser.add_argument("--repo", type=Path, required=True)
-    parser.add_argument("--pin", required=True, help="full pinned HEAD, not a --since bound")
+    parser.add_argument("--pin", required=True, help="full commit ID of the selected integration branch, not a --since bound")
     parser.add_argument("--samples", type=int, default=7, help="subsequent new-process samples")
     oracle = parser.add_mutually_exclusive_group()
     oracle.add_argument("--write-oracle", type=Path, help="create a private comparison oracle")
@@ -104,7 +108,7 @@ def main():
                "GIT_CONFIG_VALUE_0": "/dev/null", "GIT_CONFIG_KEY_1": "gc.auto",
                "GIT_CONFIG_VALUE_1": "0"}
         check_input(repo, args.pin, env)
-        count = int(git(repo, env, "rev-list", "--count", "HEAD"))
+        count = int(git(repo, env, "rev-list", "--count", args.pin, "--"))
         report, report_digest, report_stats = run_workload(exe, repo, args.pin, env, ["--limit", "10"], args.samples)
         if not report["results"]:
             raise ValueError("report has no inspectable result")

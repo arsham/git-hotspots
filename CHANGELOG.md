@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Run file, inspect and module investigations on one pinned local integration
+  branch. Use the sole local `main` or `master`, or choose one with the shared
+  `git-hotspots.integrationBranch` setting. Reports show the branch and full
+  pin. Commit scans ignore checkout-specific Git config and use a temporary
+  read-only view of shared Git history. `--since HEAD~1` is relative to the pin;
+  other local branches cannot set bounds. Project settings, file sizes and
+  current provider inputs remain live.
 - Inspect one direct Python call with `--definition-at LINE:COLUMN`. Compare
   same-spelling syntax candidates with optional isolated local Pyright evidence
   using `--local-lsp`, without changing Git evidence or ranking.

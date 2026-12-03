@@ -2,7 +2,7 @@
   "schema_version": "1",
   "tool": { "name": "git-hotspots", "version": "0.1.0-alpha.5" },
   "analysis": {
-    "history": { "head": "cfc3a2ced6a5cdb7e9ca4d67902844a29dd39128", "head_timestamp": 1777680000, "range": null, "is_shallow": false, "is_partial": false, "auto_fetch": false, "dirty_worktree": false, "commit_count": 2 },
+    "history": { "head": "cfc3a2ced6a5cdb7e9ca4d67902844a29dd39128", "integration_branch": "main", "head_timestamp": 1777680000, "range": null, "is_shallow": false, "is_partial": false, "auto_fetch": false, "dirty_worktree": false, "commit_count": 2 },
     "scope": { "selected_scope": "project", "filters_active": true, "include_prefixes": [], "exclude_prefixes": [".flow/", ".zig-cache/", "zig-out/", "target/", "node_modules/", "dist/", "build/", "coverage/"], "outside_include_path_count": 0, "outside_include_change_count": 0, "excluded_path_count": 0, "excluded_change_count": 0 },
     "caveats": ["Git rename lineage is conservative: local --find-renames=40% file edges only; copies, splits, merges, and symbol moves are not tracked"]
   },
@@ -24,7 +24,7 @@
       "current_size": null,
       "cochanges": [{ "path": "src/example.py", "count": 2 }, { "path": "src/empty.py", "count": 1 }, { "path": "src/generated.py", "count": 1 }, { "path": "src/invalid_partial.py", "count": 1 }, { "path": "src/large.py", "count": 1 }],
       "confidence": "medium",
-      "caveats": ["path is deleted or not present at HEAD"],
+      "caveats": ["path is not present in the caller's worktree"],
       "evidence": [{ "commit": "cfc3a2ced6a5", "timestamp": 1777680000, "additions": 0, "deletions": 2 }, { "commit": "36220374db4b", "timestamp": 1777593600, "additions": 2, "deletions": 0 }]
     }
   ]

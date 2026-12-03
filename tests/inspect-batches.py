@@ -30,17 +30,23 @@ elif '--no-patch' in args and 'log' in args:
     name = 'walk'
 elif '--numstat' in args:
     name = 'serial'
-elif 'ls-files' in args and mode in ('slow-probe', 'attribute-order'):
+elif 'ls-tree' in args and mode == 'slow-probe':
     name = 'attributes'
 else:
     name = 'other'
 with open(os.environ['FIXTURE_TRACE'], 'a', encoding='ascii') as trace:
     trace.write(f'{name} {local}\\n')
-repo = args[args.index('-C') + 1] if '-C' in args else None
+repo = os.environ['FIXTURE_REPO']
+
+def change_fixture(*args):
+    # Fault injection mutates the disposable fixture, not the candidate's view.
+    env = {k: v for k, v in os.environ.items() if k != 'GIT_DIR'}
+    subprocess.run([real, '-C', repo, *args], env=env, check=True)
+
 
 def configure_promisor():
-    subprocess.run([real, '-C', repo, 'config', 'remote.origin.url', os.environ['FIXTURE_REMOTE']], check=True)
-    subprocess.run([real, '-C', repo, 'config', 'remote.origin.promisor', 'true'], check=True)
+    change_fixture('config', 'remote.origin.url', os.environ['FIXTURE_REMOTE'])
+    change_fixture('config', 'remote.origin.promisor', 'true')
 
 if mode == 'slow-probe':
     if name == 'attributes':
@@ -85,8 +91,11 @@ if name == 'batch':
         os.close(2)
         time.sleep(30)
         sys.exit(0)
-    if last and mode == 'move':
-        subprocess.run([real, '-C', repo, 'update-ref', 'HEAD', 'HEAD~1'], check=True)
+    if last and mode in ('move', 'move-fail'):
+        chosen = os.environ.get('FIXTURE_SELECTED', 'refs/heads/main')
+        change_fixture('update-ref', chosen, chosen + '~1')
+        if mode == 'move-fail':
+            sys.exit(2)
 if native_trace := os.environ.get('FIXTURE_NATIVE_TRACE'):
     os.environ['GIT_TRACE2_EVENT'] = native_trace
 os.execv(real, [real, *args])
@@ -166,10 +175,10 @@ def main():
             return subprocess.run([real, "-C", str(target), *args], env=dict(env, **(extra or {})),
                                   input=data, check=True, capture_output=True).stdout
 
-        attrs = subprocess.run([real, "--no-lazy-fetch", "var", "GIT_ATTR_SYSTEM"],
+        attrs = subprocess.run([real, "--no-lazy-fetch", "--attr-source=HEAD", "--version"],
                                env=env, capture_output=True, check=False)
-        if attrs.returncode or (attrs.stdout.strip() and Path(os.fsdecode(attrs.stdout.strip())).exists()):
-            print("inspect batches: skipped (Git lacks supported attributes behaviour)")
+        if attrs.returncode:
+            print("inspect batches: skipped (Git lacks --no-lazy-fetch or --attr-source)")
             return
 
         repo.mkdir()
@@ -181,7 +190,8 @@ def main():
 
         def run(*args, mode="", serial=False, target=repo, success=True, format_="json", extra=None, cwd=None):
             trace.write_text("")
-            settings = dict(env, FIXTURE_MODE=mode, **(extra or {}))
+            bound_repo = (Path(cwd or os.getcwd()) / target).resolve()
+            settings = dict(env, FIXTURE_MODE=mode, FIXTURE_REPO=str(bound_repo), **(extra or {}))
             if serial:
                 settings["GIT_LITERAL_PATHSPECS"] = "1"
             result = subprocess.run([str(exe), "--repo", str(target), "--format", format_, *args],
@@ -211,12 +221,12 @@ def main():
         unusual_output, _ = run(*unusual)
         assert unusual_output == run(*unusual, serial=True)[0]
         assert rb"weird\nfile.txt" in unusual_output  # cochange with the tab path
-        assert run("--limit", "10")[1] == [("serial", "False")]
+        assert run("--limit", "10")[1] == serial_logs
         # Even on an otherwise eligible history, a definition request is a
         # provider inspection, not an ordinary uncached file inspection.
-        assert run(*inspect, "--definition-at", "1:1")[1] == [("serial", "False")]
+        assert run(*inspect, "--definition-at", "1:1")[1] == serial_logs
         bounds = ("--since", "HEAD~2302")
-        assert run(*inspect, *bounds)[1] == [("serial", "False")]
+        assert run(*inspect, *bounds)[1] == serial_logs
         assert run(*inspect, mode="old") == (expected, [("serial", "False")])
 
         def collide(target, *refs):
@@ -269,13 +279,34 @@ def main():
         external_attrs = Path(env["XDG_CONFIG_HOME"]) / "git/attributes"
         external_attrs.parent.mkdir(parents=True)
         external_attrs.write_text("* -diff\n")
-        assert run(*inspect, mode="attribute-order")[1] == [("walk", "True"), *serial_logs]
+        assert run(*inspect) == (expected, [("walk", "True"), *[("batch", "True")] * 10])
         external_attrs.unlink()
 
         actual, logs = run(*inspect, mode="move")
-        assert logs.count(("batch", "True")) == 10 and logs[-1:] == serial_logs
-        assert actual == run(*inspect, serial=True)[0] and actual != expected
+        assert logs.count(("batch", "True")) == 10
+        assert actual == expected and run(*inspect, serial=True)[0] != expected
         git(repo, "update-ref", "HEAD", head)
+
+        # A small clean topic checkout and a large unchecked-out integration
+        # ref prove batch admission and the walk use the pin, not caller HEAD.
+        git(repo, "branch", "trunk", head)
+        git(repo, "switch", "-c", "short-topic", "HEAD~2300")
+        git(repo, "config", "--local", "git-hotspots.integrationBranch", "trunk")
+        git(repo, "config", "--local", "extensions.worktreeConfig", "true")
+        git(repo, "config", "--worktree", "log.showRoot", "false")
+        topic_expected, logs = run(*inspect, serial=True)
+        assert logs == serial_logs
+        topic_data = json.loads(topic_expected)
+        assert topic_data["analysis"]["history"]["head"] == head
+        assert topic_data["results"] == json.loads(expected)["results"]
+        assert run(*inspect) == (topic_expected, [("walk", "True"), *[("batch", "True")] * 10])
+        actual, logs = run(*inspect, mode="move-fail", extra={"FIXTURE_SELECTED": "refs/heads/trunk"})
+        assert logs.count(("batch", "True")) == 10 and logs[-1:] == serial_logs
+        assert actual == topic_expected and run(*inspect, serial=True)[0] != topic_expected
+        git(repo, "config", "--worktree", "--unset", "log.showRoot")
+        git(repo, "config", "--local", "--unset", "extensions.worktreeConfig")
+        git(repo, "config", "--local", "--unset", "git-hotspots.integrationBranch")
+        git(repo, "switch", "main")
 
         git(repo, "config", "diff.algorithm", "histogram")
         assert run(*inspect) == (run(*inspect, serial=True)[0], serial_logs)
@@ -301,11 +332,12 @@ def main():
         attrs.write_text("* -diff\n")
         with (repo / ".git/info/exclude").open("a") as rules:
             rules.write("/.gitattributes\n")
-        assert run(*inspect) == (run(*inspect, serial=True)[0], [("walk", "True"), *serial_logs])
+        assert run(*inspect) == (run(*inspect, serial=True)[0], [("walk", "True"), *[("batch", "True")] * 10])
         attrs.unlink()
         git(repo, "branch", "edge", "HEAD~2300")
         small = scratch / "small"
         git(scratch, "clone", "--single-branch", "--branch=edge", repo.as_uri(), str(small))
+        git(small, "config", "--local", "git-hotspots.integrationBranch", "edge")
         small_out, logs = run(*inspect, target=small)
         assert logs == [("walk", "True"), *serial_logs]
         collide(small, "HEAD", "HEAD~2")
@@ -319,6 +351,7 @@ def main():
 
         separate = scratch / "separate"
         git(scratch, "clone", "--no-local", small.as_uri(), str(separate))
+        git(separate, "config", "--local", "git-hotspots.integrationBranch", "edge")
         gitdir = scratch / "separate metadata\n\n"
         (separate / ".git").rename(gitdir)
         external = {"GIT_DIR": str(gitdir), "GIT_WORK_TREE": str(separate)}
@@ -329,6 +362,7 @@ def main():
         shallow = scratch / "shallow"
         git(scratch, "clone", "--no-checkout", "--depth=3", "--branch=edge", repo.as_uri(), str(shallow))
         git(shallow, "checkout", "--quiet")
+        git(shallow, "config", "--local", "git-hotspots.integrationBranch", "edge")
         shallow_out, logs = run(*inspect, target=shallow)
         assert logs == serial_logs and b'"is_shallow": true' in shallow_out
 

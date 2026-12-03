@@ -2,7 +2,12 @@ const std = @import("std");
 const git_history = @import("git_history.zig");
 const git_path = @import("git_path.zig");
 
-pub const file_log_args = [_][]const u8{ "log", "--format=%H%x09%ct", "--numstat", "--find-renames=40%" };
+const Investigation = @import("git_investigation.zig").Investigation;
+const git_runner = @import("git_runner.zig");
+
+pub const file_log_args = [_][]const u8{
+    "log", "--format=%H%x09%ct", "--numstat", "--find-renames=40%", "--no-ext-diff", "--no-textconv", "--no-color", "--diff-merges=off", "--no-show-signature",
+};
 
 pub const Bounds = struct {
     max_commits: usize = 50_000,
@@ -152,23 +157,20 @@ fn isCommitObjectId(value: []const u8) bool {
 pub fn streamGitLog(
     allocator: std.mem.Allocator,
     io: std.Io,
-    repo: []const u8,
+    investigation: *const Investigation,
     args: []const []const u8,
     parser: anytype,
-    local_only: bool,
-    env: ?*const std.process.Environ.Map,
 ) !void {
     var argv = std.array_list.Managed([]const u8).init(allocator);
     defer argv.deinit();
-    try argv.append("git");
-    if (local_only) try argv.append("--no-lazy-fetch");
-    try argv.append("-c");
-    try argv.append("core.quotePath=false");
-    try argv.append("-C");
-    try argv.append(repo);
-    for (args) |arg| try argv.append(arg);
+    const committed = investigation.committed();
+    try argv.appendSlice(&git_runner.read_args);
+    if (investigation.no_lazy_flag) try argv.append("--no-lazy-fetch");
+    try argv.appendSlice(committed.globals);
+    try argv.appendSlice(&.{ investigation.attr_source, "-c", Investigation.attrs_config, "-C", committed.dir });
+    try argv.appendSlice(args);
 
-    var child = try std.process.spawn(io, .{ .argv = argv.items, .environ_map = env, .stdin = .ignore, .stdout = .pipe, .stderr = .pipe });
+    var child = try std.process.spawn(io, .{ .argv = argv.items, .environ_map = committed.env, .stdin = .ignore, .stdout = .pipe, .stderr = .pipe });
     defer child.kill(io);
 
     var multi_reader_buffer: std.Io.File.MultiReader.Buffer(2) = undefined;

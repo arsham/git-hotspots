@@ -108,7 +108,8 @@ def check_human(out, args, repo=REPO):
     human = invoke(*args, repo=repo).decode()
     scope = out["scope"]
     hist = out["history"]
-    assert f'Scope: {scope["selected_scope"]}; HEAD {hist["head"]}; range {hist["range"] or "all reachable"}; {hist["commit_count"]} observed commits; no auto-fetch' in human
+    assert f'Integration branch: {json.dumps(hist["integration_branch"])}; pin {hist["head"]}' in human
+    assert f'Scope: {scope["selected_scope"]}; range {hist["range"] or "all reachable"}; {hist["commit_count"]} observed commits; no auto-fetch' in human
     for kind in ("include", "exclude"):
         assert f'{kind.title()} prefixes: {json.dumps(scope[kind + "_prefixes"])}' in human
     assert f'Showing {len(out["rows"])} of {out["total_rows"]} (limit {out["limit"]})' in human
@@ -141,8 +142,9 @@ assert list(git_events(MOVE)) == [("a/story.txt", 0, 2), ("b/story.txt", 3, 0), 
 assert list(git_events(LITERAL)) == [("a/literal => arrow.txt", 1, 0)]
 # Isolate a root-only history without a shallow boundary or changing the oracle repo.
 root_only = SCRATCH / "module-root-only"
-command("git", "clone", "--quiet", REPO, root_only)
-git("checkout", "--quiet", "--detach", INITIAL, repo=root_only)
+command("git", "clone", "--quiet", "--no-hardlinks", REPO, root_only)
+git("switch", "--quiet", "-c", "fixture-root", INITIAL, repo=root_only)
+git("config", "--local", "git-hotspots.integrationBranch", "fixture-root", repo=root_only)
 (root_only / ".git-hotspots.json").write_bytes((REPO / ".git-hotspots.json").read_bytes())
 assert git("rev-list", "HEAD", repo=root_only).decode().splitlines() == [INITIAL]
 root_bulk = report("--modules", repo=root_only)
@@ -167,6 +169,7 @@ listing = report("--modules")
 assert report("--modules", repo=REPO / "lib") == listing
 assert invoke("--modules", "--format", "json") == invoke("--modules", "--format", "json")
 assert listing["history"]["head"] == SWING and listing["history"]["commit_count"] == 6
+assert listing["history"]["integration_branch"] == "main"
 assert [(r["name"], r["counts"]["commit_count"]) for r in listing["rows"]] == [("Zeta", 5), ("Alpha", 4), ("Beta", 4)]
 check_human(listing, ["--modules"])
 assert_counts(listing["unmapped"], modules["unmapped"])
@@ -203,7 +206,7 @@ assert "b/story.txt" in invoke("--inspect", "b/story.txt").decode()
 assert report("--module", "Zeta")["rows"][2]["inspect_path"] is None  # Ambiguous legacy text path.
 scoped_args = ("--since", INITIAL, "--scope", "all", "--include-prefix", "a/")
 scoped = report("--module", "Zeta", *scoped_args)
-assert scoped["history"]["range"] == INITIAL + "..HEAD" and scoped["history"]["commit_count"] == 5
+assert scoped["history"]["range"] == INITIAL + ".." + SWING and scoped["history"]["commit_count"] == 5
 assert scoped["rows"][0]["inspect_path"] is None  # Rename crosses active scope.
 assert_counts(scoped["rows"][0]["counts"], {MOVE: (0, 2), SHARED: (1, 0)})
 check_human(scoped, ["--module", "Zeta", *scoped_args])
@@ -217,12 +220,22 @@ with_mapping = invoke("--format", "json")
 assert not json.loads(with_mapping)["analysis"]["history"]["dirty_worktree"]
 settings.unlink()
 assert invoke("--format", "json") == with_mapping
+def check_optional_baseline(exe, expected):
+    previous = json.loads(invoke("--format", "json", exe=exe))
+    current = json.loads(expected)
+    # The old binary has the same evidence contract here, except it did not
+    # report integration_branch. All other file fields still have to match.
+    if "integration_branch" not in previous["analysis"]["history"]:
+        del current["analysis"]["history"]["integration_branch"]
+    assert previous == current
+
+
 if baseline := os.environ.get("MODULE_BASELINE_EXE"):
-    assert invoke("--format", "json", exe=Path(baseline).resolve()) == with_mapping
+    check_optional_baseline(Path(baseline).resolve(), with_mapping)
 invoke("--modules", "--format", "json", status=1, error="add modules to .config/git-hotspots.json")
 settings.write_bytes(original)
 if baseline:
-    assert invoke("--format", "json", exe=Path(baseline).resolve()) == with_mapping
+    check_optional_baseline(Path(baseline).resolve(), with_mapping)
 settings.write_text('{"Renamed":["b","lib"],"Dormant":["no-history"]}')
 assert report("--modules")["rows"][0]["name"] == "Renamed"
 assert report("--modules")["rows"][0]["counts"]["commit_count"] == 5

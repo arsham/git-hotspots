@@ -5,7 +5,8 @@ File-level Git-history investigation prompts, not bug predictions or code-qualit
 ## Run summary
 
 - Tool: git-hotspots 0.1.0-alpha.5
-- Head commit: 377029018206c23c5b7d9f96dad672c65e7075ac
+- Integration branch: main
+- Head commit (pinned): 377029018206c23c5b7d9f96dad672c65e7075ac
 - Range: None
 - Commit count: 2
 - Shallow history: false
@@ -87,7 +88,7 @@ Symbol relationships are opt-in bounded local provider evidence for retained ran
 
 | Kind | Direction | Source endpoint | Target endpoint | Unresolved target | Provider | Provider input | Freshness | Failure | Confidence | Evidence basis | Caveat refs |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| import_include | source_to_target | file:src/example.mjs | external:<tag\>\[safe\]\(link\) | false | tree\-sitter\-javascript\-relations | working\-tree:src/example.mjs | fresh | ok | medium | javascript import/include syntax | C1, C2, C3, C4, C5 |
+| import_include | source_to_target | file:src/example.mjs | external:\<tag\>\[safe\]\(link\) | false | tree\-sitter\-javascript\-relations | working\-tree:src/example.mjs | fresh | ok | medium | javascript import/include syntax | C1, C2, C3, C4, C5 |
 | contains | source_to_target | file:src/example.mjs | symbol:src/example.mjs:EXPORTED\_CONSTANT:other | false | tree\-sitter\-javascript\-relations | working\-tree:src/example.mjs | fresh | ok | medium | javascript definition containment | C1, C2, C3, C4 |
 | contains | source_to_target | file:src/example.mjs | symbol:src/example.mjs:ExportedClass:class | false | tree\-sitter\-javascript\-relations | working\-tree:src/example.mjs | fresh | ok | medium | javascript definition containment | C1, C2, C3, C4 |
 | contains | source_to_target | file:src/example.mjs | symbol:src/example.mjs:LocalClass:class | false | tree\-sitter\-javascript\-relations | working\-tree:src/example.mjs | fresh | ok | medium | javascript definition containment | C1, C2, C3, C4 |

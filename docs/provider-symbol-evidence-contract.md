@@ -51,7 +51,7 @@ implemented, but the envelope should contain at least:
 - provider kind, for example `symbol`, `dependency`, `test`, or `coverage`;
 - provider version and contract version;
 - provider configuration fingerprint when configuration affects output;
-- analysed repository `HEAD` or input digest;
+- analysed integration commit or input digest, distinguishing live inputs;
 - freshness state;
 - confidence level;
 - failure state;

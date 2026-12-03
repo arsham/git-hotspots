@@ -18,7 +18,8 @@ from source to try it.
 
 ## Quickstart
 
-You need Git on `PATH`, Zig `0.17.1`, and a local checkout of this repository.
+You need Git with `--attr-source` support on `PATH`, Zig `0.17.1`, and a local
+checkout of this repository.
 From the checkout root:
 
 ```sh
@@ -26,9 +27,15 @@ zig build
 ./zig-out/bin/git-hotspots --repo . --limit 1 --format table
 ```
 
-For example, the table excerpt below is from a run on this repository. Results
-vary with the checkout and its history; the full report also includes scope and
-caveats.
+History comes from the sole local `main` or `master` branch, not the checked-out
+branch. If neither or both exist, choose an existing local branch, for example
+`git config --local git-hotspots.integrationBranch trunk`. Reports show the
+branch and pinned commit. Committed scans ignore per-worktree Git config and
+use private temporary Git metadata outside the repository. Project settings,
+file sizes and current providers still read the worktree you point the tool at.
+
+The example below is a table excerpt from this repository. The full report also
+includes the integration pin, scope and caveats.
 
 ```text
 rank  score   changes churn   confidence lineage path

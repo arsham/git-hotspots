@@ -5,7 +5,8 @@ File-level Git-history investigation prompts, not bug predictions or code-qualit
 ## Run summary
 
 - Tool: git-hotspots 0.1.0-alpha.5
-- Head commit: 158d6f63309fda6a5e7db0068bbbf28f265dc32f
+- Integration branch: main
+- Head commit (pinned): 158d6f63309fda6a5e7db0068bbbf28f265dc32f
 - Range: None
 - Commit count: 5
 - Shallow history: false
@@ -267,4 +268,4 @@ File-level Git-history investigation prompts, not bug predictions or code-qualit
 - Evidence commits:
   - commit=b37980bad093 timestamp=1772323200 additions=1 deletions=0
 - Row caveats:
-  - path is deleted or not present at HEAD
+  - path is not present in the caller's worktree

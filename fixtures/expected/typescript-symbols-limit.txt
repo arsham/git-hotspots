@@ -1,4 +1,5 @@
 git-hotspots: file-level Git-history investigation prompts
+integration branch: "main"; pin 0ad0fc9324566103938191cf69e66f8b13cd54c3
 commits=2 shallow=false partial=false dirty=false auto_fetch=false
 scope: selected=project include_prefixes=[] exclude_prefixes=[.flow/,.zig-cache/,zig-out/,target/,node_modules/,dist/,build/,coverage/] outside_include_paths=0 outside_include_changes=0 excluded_paths=0 excluded_changes=0
 caveats: Git rename lineage is conservative: local --find-renames=40% file edges only; copies, splits, merges, and symbol moves are not tracked

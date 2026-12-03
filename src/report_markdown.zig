@@ -13,7 +13,9 @@ pub fn renderMarkdown(allocator: std.mem.Allocator, writer: anytype, analysis: m
 
     try writer.writeAll("## Run summary\n\n");
     try writer.print("- Tool: git-hotspots {s}\n", .{version.value});
-    try writer.writeAll("- Head commit: ");
+    try writer.writeAll("- Integration branch: ");
+    try fmt.markdownText(writer, analysis.history.integration_branch);
+    try writer.writeAll("\n- Head commit (pinned): ");
     try fmt.markdownText(writer, analysis.history.head);
     try writer.writeByte('\n');
     try writer.writeAll("- Range: ");

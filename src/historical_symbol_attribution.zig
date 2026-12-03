@@ -1,5 +1,6 @@
 const std = @import("std");
 const git_hunks = @import("git_hunks.zig");
+const Investigation = @import("git_investigation.zig").Investigation;
 const git_runner = @import("git_runner.zig");
 const provider = @import("provider.zig");
 const provider_selection = @import("provider_selection.zig");
@@ -94,11 +95,11 @@ pub fn deinitAggregateRecords(allocator: std.mem.Allocator, records: []Aggregate
 pub fn analyze(
     allocator: std.mem.Allocator,
     io: std.Io,
-    repo: []const u8,
+    investigation: *const Investigation,
     candidate_paths: []const []const u8,
     options: Options,
 ) ![]AggregateRecord {
-    const hunk_records = try git_hunks.readHistory(allocator, io, repo, candidate_paths, options.bounds);
+    const hunk_records = try git_hunks.readHistory(allocator, io, investigation, candidate_paths, options.bounds);
     defer git_hunks.deinitRecords(allocator, hunk_records);
     return aggregateRecords(allocator, hunk_records, options);
 }
@@ -432,7 +433,13 @@ test "generated local repository proves historical hunk attribution cases" {
 
     const paths = [_][]const u8{ "src/app.zig", "src/renamed.zig", "notes.txt", "bin/blob.bin", "src/large.zig", "src/comments.zig", "src/merge_side.zig" };
     const options: Options = .{ .bounds = .{ .max_blob_bytes = 180 }, .max_sample_commits = 2 };
-    const records = try git_hunks.readHistory(allocator, io, repo, &paths, options.bounds);
+    var arena = std.heap.ArenaAllocator.init(allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const env: std.process.Environ.Map = .init(a);
+    const investigation = try Investigation.select(a, io, repo, null, &env);
+    defer investigation.deinit(io);
+    const records = try git_hunks.readHistory(allocator, io, &investigation, &paths, options.bounds);
     defer git_hunks.deinitRecords(allocator, records);
 
     try std.testing.expect(records.len >= 6);
@@ -487,11 +494,11 @@ test "generated local repository proves historical hunk attribution cases" {
     const budget_fallback = findRecord(provider_budget, "notes.txt", null, .unknown) orelse return error.MissingProviderBudgetFallback;
     try std.testing.expect(!containsCaveat(budget_fallback, "provider failure bound exceeded"));
 
-    const commit_bound_records = try git_hunks.readHistory(allocator, io, repo, &paths, .{ .max_commits = 1 });
+    const commit_bound_records = try git_hunks.readHistory(allocator, io, &investigation, &paths, .{ .max_commits = 1 });
     defer git_hunks.deinitRecords(allocator, commit_bound_records);
     try std.testing.expect(recordsContainCaveat(commit_bound_records, "commit bound exceeded"));
 
-    const changed_file_bound_records = try git_hunks.readHistory(allocator, io, repo, &paths, .{ .max_changed_files = 1 });
+    const changed_file_bound_records = try git_hunks.readHistory(allocator, io, &investigation, &paths, .{ .max_changed_files = 1 });
     defer git_hunks.deinitRecords(allocator, changed_file_bound_records);
     try std.testing.expect(recordsContainCaveat(changed_file_bound_records, "changed-file bound"));
 

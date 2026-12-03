@@ -1,5 +1,5 @@
 const std = @import("std");
-const git_runner = @import("git_runner.zig");
+const Investigation = @import("git_investigation.zig").Investigation;
 
 pub const Bounds = struct {
     max_candidate_files: usize = 32,
@@ -121,7 +121,7 @@ pub fn deinitRecords(allocator: std.mem.Allocator, records: []FileHunkRecord) vo
 pub fn readHistory(
     allocator: std.mem.Allocator,
     io: std.Io,
-    repo: []const u8,
+    investigation: *const Investigation,
     candidate_paths: []const []const u8,
     bounds: Bounds,
 ) ![]FileHunkRecord {
@@ -132,7 +132,7 @@ pub fn readHistory(
         records.deinit(allocator);
     }
 
-    const commit_batch = try readCommits(allocator, io, repo, bounded_paths, bounds.max_commits);
+    const commit_batch = try readCommits(allocator, io, investigation, bounded_paths, bounds.max_commits);
     defer {
         for (commit_batch.commits) |commit| commit.deinit(allocator);
         allocator.free(commit_batch.commits);
@@ -145,7 +145,7 @@ pub fn readHistory(
             break;
         }
         const remaining_changed_files = bounds.max_changed_files - records.items.len;
-        const change_batch = try readRawChanges(allocator, io, repo, commit.parent, commit.id, remaining_changed_files);
+        const change_batch = try readRawChanges(allocator, io, investigation, commit.parent, commit.id, remaining_changed_files);
         defer {
             for (change_batch.changes) |change| change.deinit(allocator);
             allocator.free(change_batch.changes);
@@ -166,7 +166,7 @@ pub fn readHistory(
             if (commit.parent_count > 1) try caveat_list.append(allocator, "merge commit simplified to first parent; additional parents not expanded");
             if (commit.parent == null) try caveat_list.append(allocator, "root commit has no parent pre-image");
 
-            var hunks_owned: ?[]Hunk = try readPatchHunks(allocator, io, repo, commit.parent, commit.id, pathspec, bounds.max_hunks_per_file, &caveat_list);
+            var hunks_owned: ?[]Hunk = try readPatchHunks(allocator, io, investigation, commit.parent, commit.id, pathspec, bounds.max_hunks_per_file, &caveat_list);
             errdefer if (hunks_owned) |hunks| allocator.free(hunks);
 
             var old_state: BlobState = .absent;
@@ -177,7 +177,7 @@ pub fn readHistory(
             errdefer if (new_source) |source| allocator.free(source);
 
             if (change.old_blob) |blob| {
-                const loaded = try loadBlob(allocator, io, repo, blob, bounds.max_blob_bytes);
+                const loaded = try loadBlob(allocator, io, investigation, blob, bounds.max_blob_bytes);
                 old_state = loaded.state;
                 old_source = loaded.source;
                 switch (loaded.state) {
@@ -188,7 +188,7 @@ pub fn readHistory(
                 }
             }
             if (change.new_blob) |blob| {
-                const loaded = try loadBlob(allocator, io, repo, blob, bounds.max_blob_bytes);
+                const loaded = try loadBlob(allocator, io, investigation, blob, bounds.max_blob_bytes);
                 new_state = loaded.state;
                 new_source = loaded.source;
                 switch (loaded.state) {
@@ -227,13 +227,13 @@ pub fn readHistory(
     return records.toOwnedSlice(allocator);
 }
 
-fn readCommits(allocator: std.mem.Allocator, io: std.Io, repo: []const u8, candidate_paths: []const []const u8, max_commits: usize) !CommitBatch {
+fn readCommits(allocator: std.mem.Allocator, io: std.Io, investigation: *const Investigation, candidate_paths: []const []const u8, max_commits: usize) !CommitBatch {
     var args: std.ArrayList([]const u8) = .empty;
     defer args.deinit(allocator);
-    try args.appendSlice(allocator, &.{ "log", "--first-parent", "--format=%H%x09%P%x09%ct", "--" });
+    try args.appendSlice(allocator, &.{ "--literal-pathspecs", "log", "--first-parent", "--no-show-signature", "--format=%H%x09%P%x09%ct", investigation.revision(), "--" });
     try args.appendSlice(allocator, candidate_paths);
 
-    const stdout = try git_runner.runGitOk(allocator, io, repo, args.items);
+    const stdout = try investigation.committed().ok(allocator, io, args.items);
     defer allocator.free(stdout);
 
     var commits: std.ArrayList(Commit) = .empty;
@@ -265,16 +265,16 @@ fn readCommits(allocator: std.mem.Allocator, io: std.Io, repo: []const u8, candi
     return .{ .commits = try commits.toOwnedSlice(allocator), .truncated = truncated };
 }
 
-fn readRawChanges(allocator: std.mem.Allocator, io: std.Io, repo: []const u8, parent_id: ?[]const u8, commit_id: []const u8, max_changes: usize) !RawChangeBatch {
+fn readRawChanges(allocator: std.mem.Allocator, io: std.Io, investigation: *const Investigation, parent_id: ?[]const u8, commit_id: []const u8, max_changes: usize) !RawChangeBatch {
     var args: std.ArrayList([]const u8) = .empty;
     defer args.deinit(allocator);
     if (parent_id) |parent| {
-        try args.appendSlice(allocator, &.{ "diff", "--raw", "-r", "-M", parent, commit_id, "--" });
+        try args.appendSlice(allocator, &.{ investigation.attr_source, "-c", Investigation.attrs_config, "diff", "--raw", "--no-abbrev", "--no-ext-diff", "--no-textconv", "-r", "-M", parent, commit_id, "--" });
     } else {
-        try args.appendSlice(allocator, &.{ "diff-tree", "--root", "-r", "-M", "--no-commit-id", "--raw", commit_id, "--" });
+        try args.appendSlice(allocator, &.{ investigation.attr_source, "-c", Investigation.attrs_config, "diff-tree", "--root", "--no-abbrev", "--no-ext-diff", "--no-textconv", "-r", "-M", "--no-commit-id", "--raw", commit_id, "--" });
     }
 
-    const stdout = try git_runner.runGitOk(allocator, io, repo, args.items);
+    const stdout = try investigation.committed().ok(allocator, io, args.items);
     defer allocator.free(stdout);
 
     var changes: std.ArrayList(RawChange) = .empty;
@@ -341,7 +341,7 @@ fn parseRawChange(allocator: std.mem.Allocator, line: []const u8) !?RawChange {
 fn readPatchHunks(
     allocator: std.mem.Allocator,
     io: std.Io,
-    repo: []const u8,
+    investigation: *const Investigation,
     parent_id: ?[]const u8,
     commit_id: []const u8,
     pathspec: []const u8,
@@ -351,11 +351,11 @@ fn readPatchHunks(
     var args: std.ArrayList([]const u8) = .empty;
     defer args.deinit(allocator);
     if (parent_id) |parent| {
-        try args.appendSlice(allocator, &.{ "diff", "--no-color", "--unified=0", "--find-renames", parent, commit_id, "--", pathspec });
+        try args.appendSlice(allocator, &.{ investigation.attr_source, "-c", Investigation.attrs_config, "--literal-pathspecs", "diff", "--no-ext-diff", "--no-textconv", "--no-color", "--unified=0", "--find-renames", parent, commit_id, "--", pathspec });
     } else {
-        try args.appendSlice(allocator, &.{ "show", "--format=", "--no-color", "--unified=0", "--find-renames", commit_id, "--", pathspec });
+        try args.appendSlice(allocator, &.{ investigation.attr_source, "-c", Investigation.attrs_config, "--literal-pathspecs", "show", "--format=", "--no-show-signature", "--no-ext-diff", "--no-textconv", "--no-color", "--unified=0", "--find-renames", commit_id, "--", pathspec });
     }
-    const stdout = try git_runner.runGitOk(allocator, io, repo, args.items);
+    const stdout = try investigation.committed().ok(allocator, io, args.items);
     defer allocator.free(stdout);
 
     var hunks: std.ArrayList(Hunk) = .empty;
@@ -380,13 +380,13 @@ const LoadedBlob = struct {
     source: ?[]u8,
 };
 
-fn loadBlob(allocator: std.mem.Allocator, io: std.Io, repo: []const u8, blob_id: []const u8, max_blob_bytes: u64) !LoadedBlob {
-    const size_stdout = git_runner.runGitOk(allocator, io, repo, &.{ "cat-file", "-s", blob_id }) catch return .{ .state = .missing, .source = null };
+fn loadBlob(allocator: std.mem.Allocator, io: std.Io, investigation: *const Investigation, blob_id: []const u8, max_blob_bytes: u64) !LoadedBlob {
+    const size_stdout = investigation.committed().ok(allocator, io, &.{ "cat-file", "-s", blob_id }) catch return .{ .state = .missing, .source = null };
     defer allocator.free(size_stdout);
     const size = std.fmt.parseInt(u64, std.mem.trim(u8, size_stdout, "\r\n "), 10) catch return .{ .state = .missing, .source = null };
     if (size > max_blob_bytes) return .{ .state = .too_large, .source = null };
 
-    const source = git_runner.runGitOk(allocator, io, repo, &.{ "cat-file", "-p", blob_id }) catch return .{ .state = .missing, .source = null };
+    const source = investigation.committed().ok(allocator, io, &.{ "cat-file", "-p", blob_id }) catch return .{ .state = .missing, .source = null };
     errdefer allocator.free(source);
     if (std.mem.indexOfScalar(u8, source, 0) != null) {
         allocator.free(source);

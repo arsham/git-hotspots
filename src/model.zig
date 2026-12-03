@@ -16,8 +16,6 @@ pub const ModuleMode = union(enum) { list, detail: []const u8 };
 pub const Config = struct {
     modules: ?ModuleMode = null,
     repo_path: []const u8,
-    resolved_root: ?[]const u8 = null,
-    resolved_inspect: ?@import("repo_context.zig").Context = null,
     limit: usize = settings_facts.default_limit,
     cli_limit_seen: bool = false,
     cli_exclude_seen: bool = false,
@@ -105,6 +103,7 @@ pub const Scope = struct {
 
 pub const History = struct {
     head: []const u8,
+    integration_branch: []const u8,
     head_timestamp: i64,
     range: ?[]const u8,
     is_shallow: bool,
@@ -345,6 +344,7 @@ pub const Analysis = struct {
         for (self.caveats) |c| self.allocator.free(c);
         self.allocator.free(self.caveats);
         self.allocator.free(self.history.head);
+        self.allocator.free(self.history.integration_branch);
         if (self.history.range) |r| self.allocator.free(r);
         self.allocator.free(self.repo_root);
     }

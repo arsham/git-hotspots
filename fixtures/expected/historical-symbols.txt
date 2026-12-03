@@ -1,4 +1,5 @@
 git-hotspots: file-level Git-history investigation prompts
+integration branch: "main"; pin 1f4a60fcd8e7b98f2c8cb68d75d25c25b0c402d9
 commits=3 shallow=false partial=false dirty=false auto_fetch=false
 scope: selected=project include_prefixes=[] exclude_prefixes=[.flow/,.zig-cache/,zig-out/,target/,node_modules/,dist/,build/,coverage/] outside_include_paths=0 outside_include_changes=0 excluded_paths=0 excluded_changes=0
 project symbols: state=current-only files=4 total=3 shown=2 omitted=1 limit=2 unsupported=1 unavailable=1 failed=1 skipped=0 sort_basis="parent file rank, then current-line Git evidence/provider order"

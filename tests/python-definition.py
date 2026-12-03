@@ -336,7 +336,7 @@ def cli_tests(exe, tmp, require_pyright):
             augmented = inspect("--definition-at", "6:15", "--local-lsp")
             observed = augmented.pop("definition_at")
             assert denied == augmented and denied["results"][0]["current_size"] is None
-            assert "path is deleted or not present at HEAD" in denied["results"][0]["caveats"]
+            assert "path is not present in the caller's worktree" in denied["results"][0]["caveats"]
             assert observed["syntax"]["status"] == "unavailable" and observed["lsp"]["status"] == "not_run"
         finally:
             target.chmod(0o644)
@@ -409,7 +409,7 @@ def cli_tests(exe, tmp, require_pyright):
         try:
             denied = inspect()
             assert denied["results"][0]["current_size"] is None
-            assert "path is deleted or not present at HEAD" in denied["results"][0]["caveats"]
+            assert "path is not present in the caller's worktree" in denied["results"][0]["caveats"]
         finally:
             (outside / target.name).chmod(0o644)
     target.unlink()
