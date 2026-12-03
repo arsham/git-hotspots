@@ -103,6 +103,8 @@ diff -u "$tmp_dir/git-hotspots-explain.txt" "$tmp_dir/git-hotspots-explain-2.txt
 grep -q -- "--explain" "$tmp_dir/git-hotspots-help.txt"
 grep -q -- "--version" "$tmp_dir/git-hotspots-help.txt"
 grep -q -- "--inspect PATH" "$tmp_dir/git-hotspots-help.txt"
+grep -q -- '--definition-at LINE:COLUMN' "$tmp_dir/git-hotspots-help.txt"
+grep -q -- '--local-lsp' "$tmp_dir/git-hotspots-help.txt"
 grep -q -- '--modules ' "$tmp_dir/git-hotspots-help.txt"
 grep -q -- '--module NAME' "$tmp_dir/git-hotspots-help.txt"
 grep -Fq -- '.git-hotspots.json' "$tmp_dir/git-hotspots-help.txt"
@@ -202,6 +204,7 @@ assert_fails_with_stderr scope-invalid "--scope accepts one lowercase value" "$E
 assert_fails_with_stderr include-missing "--include-prefix requires a repo-relative path prefix" "$EXE" --include-prefix
 assert_fails_with_stderr exclude-missing "--exclude-prefix requires a repo-relative path prefix" "$EXE" --exclude-prefix
 assert_fails_with_stderr inspect-missing "--inspect requires an exact repo-relative Git path" "$EXE" --inspect
+python3 -B tests/python-definition.py "$EXE_ABS"
 assert_fails_with_stderr unknown-flag "unknown option" "$EXE" --wat
 assert_fails_with_stderr unexpected-positional "unexpected positional argument" "$EXE" fixtures/basic
 assert_fails_with_stderr inspect-limit "--limit cannot be combined with --inspect" "$EXE" --repo fixtures/basic --inspect src/app.txt --limit 1

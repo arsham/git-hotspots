@@ -1,4 +1,5 @@
 const std = @import("std");
+const builtin = @import("builtin");
 const model = @import("model.zig");
 const scoring = @import("scoring.zig");
 
@@ -153,14 +154,8 @@ pub fn appendResult(allocator: std.mem.Allocator, io: std.Io, out: *std.array_li
 
     const full = try std.fs.path.join(allocator, &.{ repo_root, agg.path });
     defer allocator.free(full);
-    var size: ?u64 = null;
-    if (std.Io.Dir.openFileAbsolute(io, full, .{})) |f| {
-        var file = f;
-        defer file.close(io);
-        size = (try file.stat(io)).size;
-    } else |_| {
-        try addCaveat(allocator, &row_caveats, "path is deleted or not present at HEAD");
-    }
+    const size = try currentSize(allocator, io, full);
+    if (size == null) try addCaveat(allocator, &row_caveats, "path is deleted or not present at HEAD");
 
     var cc_list = std.array_list.Managed(model.CoChange).init(allocator);
     errdefer {
@@ -206,6 +201,26 @@ pub fn appendResult(allocator: std.mem.Allocator, io: std.Io, out: *std.array_li
         .caveats = try row_caveats.toOwnedSlice(),
         .evidence = try evs.toOwnedSlice(),
     });
+}
+
+fn currentSize(allocator: std.mem.Allocator, io: std.Io, full_path: []const u8) !?u64 {
+    // Preserve the original read-access check, including for symlink targets.
+    // A metadata probe must not wait for a working-tree FIFO to get a writer.
+    const file: std.Io.File = switch (builtin.os.tag) {
+        .linux, .macos, .freebsd => blk: {
+            const name = try allocator.dupeSentinel(u8, full_path, 0);
+            defer allocator.free(name);
+            var flags: std.c.O = .{ .NONBLOCK = true, .NOCTTY = true, .CLOEXEC = true };
+            if (@hasField(std.c.O, "LARGEFILE")) flags.LARGEFILE = true;
+            const fd = std.c.open(name, flags);
+            if (fd < 0) return null;
+            break :blk .{ .handle = fd, .flags = .{ .nonblocking = true } };
+        },
+        else => std.Io.Dir.openFileAbsolute(io, full_path, .{}) catch return null,
+    };
+    defer file.close(io);
+    const stat = try file.stat(io);
+    return if (stat.kind == .named_pipe) null else stat.size;
 }
 
 fn cochangeLessThan(_: void, a: model.CoChange, b: model.CoChange) bool {

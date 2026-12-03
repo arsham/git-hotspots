@@ -45,6 +45,11 @@ pub fn renderJson(allocator: std.mem.Allocator, writer: anytype, analysis: model
         try renderSymbolRelationshipsJson(writer, analysis);
         try writer.print(",\n", .{});
     }
+    if (analysis.definition_at) |definition| {
+        try writer.writeAll("  \"definition_at\": ");
+        try std.json.Stringify.value(definition, .{}, writer);
+        try writer.writeAll(",\n");
+    }
     if (analysis.inspect) |inspect| {
         try writer.print("  \"inspect\": {{ \"requested_path\": ", .{});
         try fmt.jsonString(writer, inspect.requested_path);

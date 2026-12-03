@@ -55,6 +55,12 @@ pub const usage =
     \\                    scoring and ranking, before normal --limit truncation;
     \\                    accepted in-scope Git rename aliases may resolve to the
     \\                    canonical path; use \\t to target a tab in a Git path
+    \\  --definition-at LINE:COLUMN
+    \\                    With --inspect, choose a Python direct-call name (one-based
+    \\                    line and UTF-8 byte column); show same-spelling definitions
+    \\                    in the current file as syntax candidates, not bindings
+    \\  --local-lsp       With --definition-at, try one isolated local Pyright query
+    \\                    on the same snapshot (Linux only, no install or network)
     \\  --symbols         Add opt-in current working-tree Tree-sitter Zig, Go,
     \\                    Python, JavaScript, Lua, Rust, TypeScript, or TSX
     \\                    symbols for retained ranked files, or one inspected file;
@@ -97,6 +103,7 @@ pub const usage =
     \\  git-hotspots --repo . --limit 5 --symbols --historical-symbols --format markdown
     \\  git-hotspots --repo . --limit 5 --symbols --symbol-relationships --format markdown
     \\  git-hotspots --repo . --inspect src/main.zig --symbols --format markdown
+    \\  git-hotspots --inspect src/example.py --definition-at 12:5 --format json
     \\  git-hotspots --explain
     \\
     \\Diagnostics:
@@ -162,6 +169,9 @@ pub const CliError = error{
     MissingIncludePrefixValue,
     MissingExcludePrefixValue,
     MissingInspectValue,
+    InvalidDefinitionPosition,
+    InvalidDefinitionCombination,
+    InvalidLocalLspCombination,
     MissingModuleValue,
     InvalidModuleCombination,
     UnknownOption,
@@ -344,6 +354,23 @@ fn parse(allocator: std.mem.Allocator, args: []const [:0]const u8, preset: bool)
                 error.InvalidPrefix => return error.InvalidInspectPath,
                 error.OutOfMemory => return error.OutOfMemory,
             };
+        } else if (std.mem.eql(u8, arg, "--definition-at") or std.mem.eql(u8, arg, "--local-lsp")) {
+            analysis_flag_seen = true;
+            if (explain_requested) return error.InvalidExplainCombination;
+            if (version_requested) return error.InvalidVersionCombination;
+            if (std.mem.eql(u8, arg, "--local-lsp")) {
+                if (cfg.local_lsp) return error.InvalidLocalLspCombination;
+                cfg.local_lsp = true;
+            } else {
+                if (cfg.definition_at != null) return error.InvalidDefinitionCombination;
+                i += 1;
+                if (i >= args.len) return error.InvalidDefinitionPosition;
+                var parts = std.mem.splitScalar(u8, args[i], ':');
+                const line = parseCoordinate(parts.first()) orelse return error.InvalidDefinitionPosition;
+                const column = parseCoordinate(parts.next() orelse return error.InvalidDefinitionPosition) orelse return error.InvalidDefinitionPosition;
+                if (parts.next() != null) return error.InvalidDefinitionPosition;
+                cfg.definition_at = .{ .line = line, .column = column };
+            }
         } else if (std.mem.startsWith(u8, arg, "-")) return error.UnknownOption else return error.UnexpectedArgument;
     }
     if (explain_requested) {
@@ -361,12 +388,20 @@ fn parse(allocator: std.mem.Allocator, args: []const [:0]const u8, preset: bool)
         cfg.symbol_line_history or cfg.historical_symbols or cfg.symbol_relationships or cfg.format == .markdown))
         return error.InvalidModuleCombination;
     if (cfg.inspect_path != null and limit_seen) return error.InvalidInspectLimitCombination;
+    if (cfg.definition_at != null and cfg.inspect_path == null) return error.InvalidDefinitionCombination;
+    if (cfg.local_lsp and cfg.definition_at == null) return error.InvalidLocalLspCombination;
     if (cfg.symbol_line_history and !cfg.symbols) return error.InvalidSymbolLineHistoryCombination;
     if (cfg.historical_symbols and !cfg.symbols) return error.InvalidHistoricalSymbolsCombination;
     if (cfg.symbol_relationships and !cfg.symbols) return error.InvalidSymbolRelationshipsCombination;
     if (cfg.symbol_limit != null and !cfg.symbols) return error.InvalidSymbolLimitCombination;
     if (preset) try applyScopePreset(allocator, &cfg);
     return .{ .analyze = cfg };
+}
+
+fn parseCoordinate(text: []const u8) ?u32 {
+    for (text) |ch| if (!std.ascii.isDigit(ch)) return null;
+    const value = std.fmt.parseInt(u32, text, 10) catch return null;
+    return if (value == 0) null else value;
 }
 
 pub fn freeConfig(allocator: std.mem.Allocator, cfg: model.Config) void {

@@ -29,6 +29,8 @@ pub const Config = struct {
     symbol_relationships: bool = false,
     since: ?[]const u8 = null,
     inspect_path: ?[]const u8 = null,
+    definition_at: ?Position = null,
+    local_lsp: bool = false,
     scope: ScopePreset = .project,
     include_prefixes: []const []const u8 = &.{},
     exclude_prefixes: []const []const u8 = &.{},
@@ -38,6 +40,50 @@ pub const Inspect = struct {
     requested_path: []const u8,
     matched_path: []const u8,
     rank: usize,
+};
+
+pub const Position = struct {
+    line: u32,
+    column: u32,
+};
+
+pub const DefinitionRange = struct {
+    start: Position,
+    end: Position,
+};
+
+pub const definition_range_limit = 16;
+
+pub const DefinitionSyntax = struct {
+    source: []const u8 = "tree-sitter-python",
+    status: enum { unsupported, unavailable, invalid_source, invalid_position, no_call, found, failed },
+    occurrence: ?DefinitionRange = null,
+    candidates: []const DefinitionRange = &.{},
+    truncated: bool = false,
+};
+
+pub const DefinitionLsp = struct {
+    source: []const u8 = "pyright",
+    status: enum { not_requested, not_run, unavailable, timed_out, failed, no_result, outside_document, resolved, multiple },
+    ranges: []const DefinitionRange = &.{},
+    discarded_foreign: bool = false,
+    truncated: bool = false,
+};
+
+pub const DefinitionAt = struct {
+    path: []const u8,
+    position: Position,
+    basis: []const u8 = "current working-tree snapshot (not historical evidence)",
+    coordinates: []const u8 = "one-based lines and UTF-8 byte columns; range ends are exclusive",
+    snapshot_sha256: ?[64]u8 = null,
+    syntax: DefinitionSyntax = .{ .status = .unsupported },
+    lsp: DefinitionLsp,
+    comparison: enum { not_compared, matches_candidates, disagreement, inconclusive } = .not_compared,
+    caveats: []const []const u8 = &.{
+        "Syntax candidates are same-spelling def/class names, not resolved bindings.",
+        "Pyright, if used, sees only this document and bundled runtime data, not the checkout or its configuration.",
+        "Neither observation changes Git evidence, score or rank.",
+    },
 };
 
 pub const Scope = struct {
@@ -221,6 +267,7 @@ pub const Analysis = struct {
     history: History,
     scope: Scope,
     inspect: ?Inspect = null,
+    definition_at: ?DefinitionAt = null,
     symbol_report: ?SymbolReport = null,
     project_symbol_report: ?ProjectSymbolReport = null,
     historical_symbol_report: ?HistoricalSymbolReport = null,
@@ -277,6 +324,10 @@ pub const Analysis = struct {
         }
         if (self.historical_symbol_report) |historical_symbols| historical_symbols.deinit(self.allocator);
         if (self.relation_report) |relations| relations.deinit(self.allocator);
+        if (self.definition_at) |definition| {
+            self.allocator.free(definition.syntax.candidates);
+            self.allocator.free(definition.lsp.ranges);
+        }
         if (self.inspect) |inspect| {
             self.allocator.free(inspect.requested_path);
             self.allocator.free(inspect.matched_path);

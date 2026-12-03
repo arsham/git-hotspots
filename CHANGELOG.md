@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Inspect one direct Python call with `--definition-at LINE:COLUMN`. Compare
+  same-spelling syntax candidates with optional isolated local Pyright evidence
+  using `--local-lsp`, without changing Git evidence or ranking.
 - Build x86_64 Linux release archives with Zig's baseline CPU rather than the
   packaging host's CPU, including archives used for Arch packages. CI checks
   extracted archive startup with a CPU-constrained emulator as well as natively.

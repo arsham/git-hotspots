@@ -78,6 +78,7 @@ pub fn renderMarkdown(allocator: std.mem.Allocator, writer: anytype, analysis: m
         try renderSymbolRelationshipReportMarkdown(writer, analysis, relation_report);
     }
 
+    if (analysis.definition_at) |definition| try @import("report_definition.zig").render(writer, definition, true);
     try writer.writeAll("## Caveats\n\n");
     try fmt.renderMarkdownCaveatList(writer, analysis.caveats);
 
