@@ -17,6 +17,7 @@ pub const Config = struct {
     modules: ?ModuleMode = null,
     repo_path: []const u8,
     resolved_root: ?[]const u8 = null,
+    resolved_inspect: ?@import("repo_context.zig").Context = null,
     limit: usize = settings_facts.default_limit,
     cli_limit_seen: bool = false,
     cli_exclude_seen: bool = false,
@@ -34,6 +35,11 @@ pub const Config = struct {
     scope: ScopePreset = .project,
     include_prefixes: []const []const u8 = &.{},
     exclude_prefixes: []const []const u8 = &.{},
+
+    pub fn isOrdinaryInspect(self: Config) bool {
+        return self.modules == null and self.inspect_path != null and self.since == null and self.definition_at == null and
+            !self.symbols and !self.historical_symbols and !self.symbol_relationships;
+    }
 };
 
 pub const Inspect = struct {
