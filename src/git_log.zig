@@ -2,6 +2,8 @@ const std = @import("std");
 const git_history = @import("git_history.zig");
 const git_path = @import("git_path.zig");
 
+pub const file_log_args = [_][]const u8{ "log", "--format=%H%x09%ct", "--numstat", "--find-renames=40%" };
+
 pub const Bounds = struct {
     max_commits: usize = 50_000,
     max_changed_file_rows: usize = 500_000,
@@ -78,7 +80,7 @@ pub const LogParser = struct {
         self.pending.deinit();
     }
 
-    fn feed(self: *LogParser, data: []const u8) !void {
+    pub fn feed(self: *LogParser, data: []const u8) !void {
         var rest = data;
         while (std.mem.indexOfScalar(u8, rest, '\n')) |newline| {
             const segment = rest[0..newline];
@@ -94,7 +96,7 @@ pub const LogParser = struct {
         if (rest.len > 0) try self.pending.appendSlice(rest);
     }
 
-    fn finish(self: *LogParser) !void {
+    pub fn finish(self: *LogParser) !void {
         if (self.pending.items.len > 0) {
             try self.processLine(self.pending.items);
             self.pending.clearRetainingCapacity();
@@ -154,6 +156,7 @@ pub fn streamGitLog(
     args: []const []const u8,
     parser: anytype,
     local_only: bool,
+    env: ?*const std.process.Environ.Map,
 ) !void {
     var argv = std.array_list.Managed([]const u8).init(allocator);
     defer argv.deinit();
@@ -165,7 +168,7 @@ pub fn streamGitLog(
     try argv.append(repo);
     for (args) |arg| try argv.append(arg);
 
-    var child = try std.process.spawn(io, .{ .argv = argv.items, .stdin = .ignore, .stdout = .pipe, .stderr = .pipe });
+    var child = try std.process.spawn(io, .{ .argv = argv.items, .environ_map = env, .stdin = .ignore, .stdout = .pipe, .stderr = .pipe });
     defer child.kill(io);
 
     var multi_reader_buffer: std.Io.File.MultiReader.Buffer(2) = undefined;

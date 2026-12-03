@@ -460,7 +460,7 @@ pub fn run(gpa: std.mem.Allocator, io: std.Io, cfg: model.Config, project_mappin
         try out.writeAll("progress: reading Git history for saved modules\n");
         try out.flush();
     }
-    try git_log.streamGitLog(a, io, root, args.items, &parser, true);
+    try git_log.streamGitLog(a, io, root, args.items, &parser, true, null);
 
     var rows: std.ArrayList(Row) = .empty;
     if (selected) |idx| {

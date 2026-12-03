@@ -332,6 +332,59 @@ budget, or a meaningful improvement threshold. Fix the threshold, workload and
 regression guard before measuring or selecting any optimisation. Repeat evidence
 checks against the private oracle.
 
+#### Bounded uncached inspection
+
+Large ordinary `--inspect` requests can use an ordered batch producer on Linux.
+Git enumerates the pinned walk and produces the same numstat evidence in
+256-commit batches. Up to four workers run at once, limited by CPU affinity and
+visible cgroup v2 quota. A batch is limited to 512 KiB and the whole tentative
+stream to 4 MiB. Discovery and rechecking each have a 600 ms budget inside the
+attempt's eight-second deadline. External attribute checks precede worktree
+path enumeration. Nothing is fed to the parser until all batches pass order,
+byte and repository checks. A failed attempt discards its output and starts a
+new serial scan without fetching, using the same verified checkout as settings
+resolution.
+
+This is intentionally limited to clean, ordinary inspections from the root of
+an eligible Linux checkout. File reports, revision ranges, modules, optional
+providers, histories below 1,024 commits, and repositories with unrecognised
+Git configuration, attributes or graph overrides stay serial. There is no
+cache or user setting, and users do not need to change their Git configuration.
+
+```sh
+zig build -Doptimize=ReleaseFast
+python3 tests/inspect-batches.py zig-out/bin/git-hotspots --deadline
+```
+
+This local fixture exercises both producers, verifies table, Markdown and JSON
+byte equality, and checks failure, bounds and reaping without needing private
+history. To compare builds on the pinned real inputs, use the same public
+version in ReleaseFast build artefacts so the report's tool version does not
+mask evidence equality. Warm both executables, then alternate order within
+matched pairs and reverse the starting order for the second series. Time
+external fresh processes and verify complete JSON against the private oracle;
+measure concurrent memory in a separate pass, not as a single child's peak.
+
+On the same pinned inputs as above, two warmed, order-balanced series of eight
+matched ReleaseFast pairs gave these external wall medians. Complete JSON
+matched both input oracles in each sample.
+
+| Workload | Series 1 serial to candidate (ms) | Series 2 serial to candidate (ms) |
+| --- | ---: | ---: |
+| Public report | 291.6 to 287.6 | 289.2 to 285.3 |
+| Public inspect | 288.5 to 302.8 | 292.6 to 300.6 |
+| Larger report | 1,188.4 to 1,196.2 | 1,199.5 to 1,195.5 |
+| Larger inspect | 1,180.1 to 798.9 | 1,196.8 to 803.4 |
+
+Larger inspection used about 34-37% more total CPU time to reduce elapsed time
+by 32-33% on this machine. A separate pass sampled the sum of application and
+worker RSS every 4 ms. The largest observed sum for larger inspection was
+207,072 KiB serial and 212,784 KiB batched (about 2.8% higher). This sampled
+sum includes shared pages and can miss short peaks. These are local warmed-OS
+observations for one supported workload, not a portable performance promise.
+
+### Validation details and close-out
+
 Module counts use `git log --numstat -z` with explicit rename endpoints.
 Merge commits appear in the history walk, but no per-parent merge diffs are
 counted, matching the ordinary default evidence. A detail report uses Git raw

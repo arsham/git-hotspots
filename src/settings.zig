@@ -123,17 +123,28 @@ fn apply(cfg: *model.Config, source: Source, chosen: *?[]const []const u8) void 
 }
 
 pub fn resolve(a: std.mem.Allocator, config_allocator: std.mem.Allocator, io: std.Io, env: std.process.Environ.Map, cfg: *model.Config, stderr: *std.Io.Writer) !?modules.Mapping {
-    const bare = git_runner.runGitOk(a, io, cfg.repo_path, &.{ "rev-parse", "--is-bare-repository" }) catch |err| switch (err) {
+    // Resolve the invocation path before asking Git about it. If a caller's
+    // symlink changes later, continue using this checkout, never its new target.
+    const inspect = cfg.isOrdinaryInspect();
+    // Git treats -C with an empty argument as staying in the current directory.
+    const input_path = if (cfg.repo_path.len == 0) "." else cfg.repo_path;
+    const command_dir = if (inspect) std.Io.Dir.cwd().realPathFileAlloc(io, input_path, a) catch |err| switch (err) {
+        error.OutOfMemory, error.Canceled => return err,
+        else => return error.NotGitRepository,
+    } else cfg.repo_path;
+    const bare = git_runner.runGitOk(a, io, command_dir, &.{ "rev-parse", "--is-bare-repository" }) catch |err| switch (err) {
         error.GitFailed => return error.NotGitRepository,
         else => return err,
     };
     if (std.mem.eql(u8, bare, "true\n")) return error.BareRepository;
-    const root_out = git_runner.runGitOk(a, io, cfg.repo_path, &.{ "rev-parse", "--show-toplevel" }) catch |err| switch (err) {
+    const root_out = git_runner.runGitOk(a, io, command_dir, &.{ "rev-parse", "--show-toplevel" }) catch |err| switch (err) {
         error.GitFailed => return error.NotGitRepository,
         else => return err,
     };
-    const root = std.mem.trimEnd(u8, root_out, "\n");
+    // The last LF is Git's delimiter, not the end of the path's bytes.
+    const root = std.mem.cutSuffix(u8, root_out, "\n") orelse return error.NotGitRepository;
     cfg.resolved_root = root;
+    if (inspect) cfg.resolved_inspect = try @import("repo_context.zig").Context.init(a, io, command_dir, root);
     var chosen: ?[]const []const u8 = null;
     const xdg = env.get("XDG_CONFIG_HOME");
     const home = env.get("HOME");

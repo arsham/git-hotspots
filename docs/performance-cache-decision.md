@@ -5,10 +5,31 @@ public alpha at the time of the profile. The recommendation to implement
 streaming was subsequently realised; see
 [the streaming ingestion evidence](streaming-git-ingestion-spike.md). The
 measurements and proposed cache designs below are historical, not fresh
-performance evidence or an approved implementation plan. It intentionally changes no runtime CLI behaviour, source
+performance evidence or an approved implementation plan. See the
+[dated cache follow-up](#cache-follow-up-2026-12-01) for the later decision.
+This note intentionally changes no runtime CLI behaviour, source
 code, tests, fixtures, build configuration, validation scripts, report schemas,
 scoring, Git traversal, providers, CI, release packaging, network behaviour, or
 telemetry behaviour.
+
+## Cache follow-up: 2026-12-01
+
+A later opt-in persistent-cache prototype always ran Git and reused derived
+facts. In the exact final source gate, two order-balanced series of 16 pairs
+showed the eligible warmed-OS batched route was 24.14% and 24.39% faster. One
+forced-serial profile was 10.79% and 9.76% faster; the latter saved 119.63 ms
+but missed the 10% threshold by 3.00 ms. Each series needed both at least 15%
+AND 100 ms on the eligible route and at least 10% AND 100 ms on the serial
+profile. The serial result therefore failed the gate.
+
+The gate checked output equality and build provenance; warm cross-path JSON was
+identical using the same build. Empty-cache and updated-cache miss performance
+was not measured on the final candidate after the prescribed stop. Earlier
+measurements cannot establish those final-candidate results. These observations
+apply only to the measured profiles and do not justify generalising the result
+or adjusting settings to meet the gates.
+
+Decision: do not include a persistent cache in the current CLI.
 
 ## Decision summary
 

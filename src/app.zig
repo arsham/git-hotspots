@@ -110,7 +110,7 @@ pub fn run(allocator: std.mem.Allocator, io: std.Io, env: std.process.Environ.Ma
         return;
     }
 
-    var analysis = git.analyze(allocator, io, cfg, progress) catch |err| {
+    var analysis = git.analyze(allocator, io, cfg, progress, &env) catch |err| {
         switch (err) {
             error.NotGitRepository => try stderr.print("error: --repo must point to a local non-bare Git worktree\n", .{}),
             error.BareRepository => try stderr.print("error: bare repositories are not supported by this alpha; use a worktree\n", .{}),

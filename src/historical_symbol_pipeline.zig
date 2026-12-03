@@ -176,7 +176,7 @@ test "integrated historical symbol pipeline uses retained ranked-file candidates
     }
 
     const git = @import("git.zig");
-    var analysis = try git.analyze(allocator, io, .{ .repo_path = repo, .limit = 10, .scope = .all }, null);
+    var analysis = try git.analyze(allocator, io, .{ .repo_path = repo, .limit = 10, .scope = .all }, null, null);
     defer analysis.deinit();
 
     try attach(allocator, io, &analysis, .{ .attribution = .{ .bounds = .{ .max_blob_bytes = 180 }, .max_sample_commits = 2 } });
@@ -224,7 +224,7 @@ test "integrated historical symbol pipeline applies internal bounds" {
     }
 
     const git = @import("git.zig");
-    var analysis = try git.analyze(allocator, io, .{ .repo_path = repo, .limit = 10, .scope = .all }, null);
+    var analysis = try git.analyze(allocator, io, .{ .repo_path = repo, .limit = 10, .scope = .all }, null, null);
     defer analysis.deinit();
 
     try attach(allocator, io, &analysis, .{
@@ -297,7 +297,7 @@ test "inspect analysis does not reintroduce other ranked file candidates" {
     }
 
     const git = @import("git.zig");
-    var analysis = try git.analyze(allocator, io, .{ .repo_path = repo, .inspect_path = "src/renamed.zig", .scope = .all }, null);
+    var analysis = try git.analyze(allocator, io, .{ .repo_path = repo, .inspect_path = "src/renamed.zig", .scope = .all }, null, null);
     defer analysis.deinit();
     try std.testing.expectEqual(@as(usize, 1), analysis.results.len);
 
@@ -315,7 +315,7 @@ test "this repository smoke exercises internal historical symbol integration" {
 
     const git = @import("git.zig");
     const include_prefixes = [_][]const u8{"src/"};
-    var analysis = try git.analyze(allocator, io, .{ .repo_path = ".", .limit = 3, .include_prefixes = &include_prefixes }, null);
+    var analysis = try git.analyze(allocator, io, .{ .repo_path = ".", .limit = 3, .include_prefixes = &include_prefixes }, null, null);
     defer analysis.deinit();
 
     try attach(allocator, io, &analysis, .{
