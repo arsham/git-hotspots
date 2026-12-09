@@ -19,18 +19,26 @@ def git(repo, env, *args):
     ).stdout
 
 
+def config_values(repo, env, *args):
+    result = subprocess.run(["git", "-C", str(repo), "config", "--null", *args],
+                            env=env, capture_output=True, check=False)
+    if result.returncode == 1:
+        return []
+    result.check_returncode()
+    return result.stdout.split(b"\0")[:-1]
+
+
 def check_input(repo, pin, env):
     if git(repo, env, "rev-parse", "HEAD").strip().decode() != pin:
         raise ValueError("input HEAD changed or does not match its pin")
     if git(repo, env, "rev-parse", "--is-shallow-repository").strip() != b"false":
         raise ValueError("input must have complete history")
-    config = subprocess.run(
-        ["git", "-C", str(repo), "config", "--local", "--get-regexp",
-         r"^(extensions\.partialclone|remote\..*\.promisor)$"],
-        env=env, capture_output=True, check=False,
-    )
-    if config.returncode not in (0, 1) or config.stdout:
+    if config_values(repo, env, "--local", "--get", "extensions.partialclone"):
         raise ValueError("input must not be a partial clone")
+    keys = config_values(repo, env, "--name-only", "--get-regexp", r"^remote\..*\.(promisor|partialclonefilter)$")
+    for key in set(keys):
+        if key.endswith(b".partialclonefilter") or b"true" in config_values(repo, env, "--bool", "--get-all", key):
+            raise ValueError("input must not be a partial clone")
     if git(repo, env, "status", "--porcelain=v1", "--untracked-files=all"):
         raise ValueError("input worktree or index is not clean")
     if git(repo, env, "ls-tree", pin, "--", ".config/git-hotspots.json"):

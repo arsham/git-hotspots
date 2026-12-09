@@ -24,6 +24,21 @@ def main():
             assert (result.returncode == 0) == success, result.stderr.decode()
             return result
 
+        config = ["git", "-C", str(repo), "config", "--local"]
+        subprocess.run([*config, "remote.origin.promisor", "false"], check=True)
+        subprocess.run([*config, "remote.backup.promisor", "yes"], check=True)
+        subprocess.run([*config, "--add", "remote.backup.promisor", "off"], check=True)
+        assert b"partial clone" in run(success=False).stderr
+        subprocess.run([*config, "--replace-all", "remote.backup.promisor", "off"], check=True)
+        included = scratch / "filter.config"
+        included.write_text('[remote "backup"]\npartialCloneFilter = blob:none\n')
+        subprocess.run([*config, "include.path", str(included)], check=True)
+        assert b"partial clone" in run(success=False).stderr
+        included.write_text('[extensions]\npartialClone = origin\n')
+        subprocess.run([*config, "extensions.partialClone", "origin"], check=True)
+        assert b"partial clone" in run(success=False).stderr
+        subprocess.run([*config, "--unset", "extensions.partialClone"], check=True)
+
         result = json.loads(run("--write-oracle", str(oracle)).stdout)
         assert result["commits"] == 6 and result["subsequent_samples"] == 7
         assert oracle.stat().st_mode & 0o777 == 0o600
@@ -36,7 +51,6 @@ def main():
         assert b"not clean" in run(success=False).stderr
         (repo / "untracked").unlink()
         subprocess.run(["git", "-C", str(repo), "branch", "other", "HEAD~1"], check=True)
-        config = ["git", "-C", str(repo), "config", "--local"]
         subprocess.run([*config, "git-hotspots.integrationBranch", "other"], check=True)
         assert b"reported integration commit does not match" in run(success=False).stderr
         subprocess.run([*config, "--unset", "git-hotspots.integrationBranch"], check=True)
