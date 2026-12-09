@@ -51,6 +51,7 @@ pub fn isPartialClone(allocator: std.mem.Allocator, io: std.Io, investigation: *
         if (std.mem.eql(u8, key, "extensions.partialclone")) {
             has_extension = true;
         } else if (std.mem.endsWith(u8, key, ".partialclonefilter")) {
+            if (std.mem.startsWith(u8, key, "remote./")) continue;
             if (record.len == key.len) return error.GitFailed;
             has_filter = true;
         } else {
@@ -65,7 +66,8 @@ pub fn isPartialClone(allocator: std.mem.Allocator, io: std.Io, investigation: *
         defer allocator.free(values);
         var entries = std.mem.tokenizeScalar(u8, values, 0);
         while (entries.next()) |entry| {
-            if (std.mem.endsWith(u8, entry, "\ntrue")) return true;
+            // Git validates the boolean before ignoring slash-prefixed names.
+            if (!std.mem.startsWith(u8, entry, "remote./") and std.mem.endsWith(u8, entry, "\ntrue")) return true;
         }
     }
     if (has_filter) return true;
@@ -74,7 +76,7 @@ pub fn isPartialClone(allocator: std.mem.Allocator, io: std.Io, investigation: *
         // config, independently of global settings and included files.
         const local = try configMatches(allocator, io, investigation, &.{ "config", "--local", "--no-includes", "--get", "extensions.partialclone" });
         defer allocator.free(local);
-        return local.len != 0;
+        return local.len != 0 and local[0] != '/';
     }
     return false;
 }

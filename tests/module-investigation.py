@@ -355,6 +355,18 @@ with (REPO / ".git" / "config").open("a") as config:
     config.write('[remote "fixture"]\n\tpartialclonefilter\n')
 invoke("--modules", "--format", "json", status=1, error="error:")
 git("config", "--unset", "remote.fixture.partialclonefilter")
+# Git ignores slash-prefixed remote names, including the extension's remote.
+git("config", "extensions.partialClone", "/ignored")
+git("config", "remote./ignored.partialCloneFilter", "blob:none")
+git("config", "remote./ignored.promisor", "true")
+assert_partial(False)
+git("config", "remote.group/fixture.promisor", "yes")
+assert_partial(True)
+git("config", "remote./ignored.promisor", "invalid")
+invoke("--format", "json", status=1, error="error:")
+for key in ("remote./ignored.promisor", "remote./ignored.partialCloneFilter",
+            "remote.group/fixture.promisor", "extensions.partialClone"):
+    git("config", "--unset", key)
 # Git reads repository format extensions from the common config itself.
 extension_file = SCRATCH / "included-extension"
 git("config", "--file", str(extension_file), "extensions.partialClone", "fixture")
