@@ -1,5 +1,6 @@
-"""Exercise the baseline harness against the public six-commit fixture."""
+"""Exercise the baseline harness against pinned local fixtures."""
 import json
+import os
 import subprocess
 import sys
 import tempfile
@@ -16,11 +17,11 @@ def main():
         repo = scratch / "repo"
         subprocess.run(["sh", str(ROOT / "tests/fixtures/module-repo.sh"), str(repo)], check=True)
         oracle = scratch / "oracle.json"
-        command = [sys.executable, str(ROOT / "tools/history-baseline.py"), "--exe", str(exe),
-                   "--repo", str(repo), "--pin", PIN]
+        command = [sys.executable, str(ROOT / "tools/history-baseline.py"), "--exe", str(exe)]
 
-        def run(*extra, success=True):
-            result = subprocess.run([*command, *extra], capture_output=True, check=False)
+        def run(*extra, success=True, target=repo, pin=PIN):
+            result = subprocess.run([*command, "--repo", str(target), "--pin", pin, *extra],
+                                    capture_output=True, check=False)
             assert (result.returncode == 0) == success, result.stderr.decode()
             return result
 
@@ -56,6 +57,22 @@ def main():
         subprocess.run([*config, "--unset", "git-hotspots.integrationBranch"], check=True)
         subprocess.run(["git", "-C", str(repo), "checkout", "--quiet", "HEAD~1"], check=True)
         assert b"HEAD changed" in run(success=False).stderr
+
+        byte_repo = scratch / "byte-paths"
+        byte_repo.mkdir()
+
+        def byte_git(*args):
+            return subprocess.check_output(["git", "-C", str(byte_repo), *args],
+                                           env={**os.environ, "GIT_CONFIG_GLOBAL": "/dev/null",
+                                                "GIT_CONFIG_NOSYSTEM": "1"})
+
+        byte_git("-c", "init.templateDir=", "init", "-q", "-b", "main")
+        (byte_repo / os.fsdecode(b"name-\xff\tfile.txt")).write_text("content\n")
+        byte_git("add", "-A")
+        byte_git("-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "commit", "-qm", "raw path")
+        pin = byte_git("rev-parse", "HEAD").strip().decode()
+        result = json.loads(run(target=byte_repo, pin=pin).stdout)
+        assert result["report_returned_files"] == 1 and result["commits"] == 1
     print("history baseline fixture checks passed")
 
 

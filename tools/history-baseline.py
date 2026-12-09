@@ -121,9 +121,13 @@ def main():
         if not report["results"]:
             raise ValueError("report has no inspectable result")
         path = report["results"][0]["path"]
-        inspect, inspect_digest, inspect_stats = run_workload(exe, repo, args.pin, env, ["--inspect", path], args.samples)
+        raw_path = path.encode("utf-8") if isinstance(path, str) else bytes(path)
+        inspect_args = ["--inspect", raw_path.replace(b"\t", rb"\t")]
+        inspect, inspect_digest, inspect_stats = run_workload(exe, repo, args.pin, env, inspect_args, args.samples)
         if not inspect["results"]:
             raise ValueError("inspection has no result")
+        if inspect["results"][0]["path"] != path:
+            raise ValueError("inspection did not return the ranked path")
         check_input(repo, args.pin, env)
         evidence = {"pin": args.pin, "report": report_digest, "inspect": inspect_digest}
         if args.check_oracle and json.loads(args.check_oracle.read_text()) != evidence:
