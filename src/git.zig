@@ -27,24 +27,54 @@ fn isTrueText(text: []const u8) bool {
     return std.mem.eql(u8, std.mem.trim(u8, text, "\r\n "), "true");
 }
 
-pub fn isPartialClone(allocator: std.mem.Allocator, io: std.Io, investigation: *const Investigation) !bool {
-    const result = try investigation.committed().run(allocator, io, &.{ "config", "--get-regexp", "^remote\\..*\\.promisor$" });
-    defer allocator.free(result.stdout);
+// Git config exits with 1 and no diagnostic when a query has no matches.
+fn configMatches(allocator: std.mem.Allocator, io: std.Io, investigation: *const Investigation, args: []const []const u8) ![]const u8 {
+    const result = try investigation.committed().run(allocator, io, args);
     defer allocator.free(result.stderr);
-    switch (result.term) {
-        .exited => |code| switch (code) {
-            0 => {},
-            1 => return false,
-            else => return error.GitFailed,
-        },
-        else => return error.GitFailed,
-    }
-    var lines = std.mem.splitScalar(u8, result.stdout, '\n');
-    while (lines.next()) |line| {
-        if (line.len == 0) continue;
-        if (std.mem.lastIndexOfScalar(u8, line, ' ')) |space| {
-            if (isTrueText(line[space + 1 ..])) return true;
+    errdefer allocator.free(result.stdout);
+    if (result.term.success()) return result.stdout;
+    if (result.term == .exited and result.term.exited == 1 and result.stderr.len == 0 and result.stdout.len == 0)
+        return result.stdout;
+    return error.GitFailed;
+}
+
+pub fn isPartialClone(allocator: std.mem.Allocator, io: std.Io, investigation: *const Investigation) !bool {
+    const promisor = "^remote\\..*\\.promisor$";
+    const settings = try configMatches(allocator, io, investigation, &.{ "config", "--null", "--get-regexp", "^(extensions\\.partialclone|remote\\..*\\.(promisor|partialclonefilter))$" });
+    defer allocator.free(settings);
+    var records = std.mem.tokenizeScalar(u8, settings, 0);
+    var has_boolean = false;
+    var has_filter = false;
+    var has_extension = false;
+    while (records.next()) |record| {
+        const key = std.mem.sliceTo(record, '\n');
+        if (std.mem.eql(u8, key, "extensions.partialclone")) {
+            has_extension = true;
+        } else if (std.mem.endsWith(u8, key, ".partialclonefilter")) {
+            if (record.len == key.len) return error.GitFailed;
+            has_filter = true;
+        } else {
+            has_boolean = true;
         }
+    }
+
+    if (has_boolean) {
+        // Git normalises every matching value, including valueless booleans,
+        // and rejects malformed values before we interpret any of the output.
+        const values = try configMatches(allocator, io, investigation, &.{ "config", "--null", "--type=bool", "--get-regexp", promisor });
+        defer allocator.free(values);
+        var entries = std.mem.tokenizeScalar(u8, values, 0);
+        while (entries.next()) |entry| {
+            if (std.mem.endsWith(u8, entry, "\ntrue")) return true;
+        }
+    }
+    if (has_filter) return true;
+    if (has_extension) {
+        // Repository format extensions are read directly from the common
+        // config, independently of global settings and included files.
+        const local = try configMatches(allocator, io, investigation, &.{ "config", "--local", "--no-includes", "--get", "extensions.partialclone" });
+        defer allocator.free(local);
+        return local.len != 0;
     }
     return false;
 }

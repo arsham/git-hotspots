@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- File, inspect and module reports now recognise partial history from Git's
+  promisor boolean settings, partial clone filters and partial clone extension.
 - Run file, inspect and module investigations on one pinned local integration
   branch. Use the sole local `main` or `master`, or choose one with the shared
   `git-hotspots.integrationBranch` setting. Reports show the branch and full

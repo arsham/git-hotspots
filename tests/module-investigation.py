@@ -327,6 +327,41 @@ tabbed = next(row for row in edge["rows"] if row["name"] == "a/tab\tfile.txt")
 assert tabbed["inspect_path"] == r"a/tab\tfile.txt"
 assert report("--inspect", tabbed["inspect_path"])["results"][0]["path"] == tabbed["name"]
 
+# Git recognises several configuration forms, including a valueless boolean.
+def assert_partial(expected):
+    assert report()["analysis"]["history"]["is_partial"] is expected
+    assert report("--modules")["history"]["is_partial"] is expected
+
+
+git("config", "remote.other.promisor", "off")
+for value in ("YeS", "1", "ON", "-2", "no", "0", ""):
+    git("config", "remote.fixture.promisor", value)
+    assert_partial(value in ("YeS", "1", "ON", "-2"))
+git("config", "--unset", "remote.fixture.promisor")
+with (REPO / ".git" / "config").open("a") as config:
+    config.write('[remote "fixture"]\n\tpromisor\n')
+git("config", "--add", "remote.fixture.promisor", "false")
+assert_partial(True)
+git("config", "--add", "remote.other.promisor", "invalid")
+for route in ((), ("--modules",)):
+    invoke(*route, "--format", "json", status=1, error="error:")
+git("config", "--unset-all", "remote.other.promisor")
+git("config", "--unset-all", "remote.fixture.promisor")
+for key, value in (("extensions.partialClone", "fixture"), ("remote.fixture.partialCloneFilter", "blob:none")):
+    git("config", key, value)
+    assert_partial(True)
+    git("config", "--unset", key)
+with (REPO / ".git" / "config").open("a") as config:
+    config.write('[remote "fixture"]\n\tpartialclonefilter\n')
+invoke("--modules", "--format", "json", status=1, error="error:")
+git("config", "--unset", "remote.fixture.partialclonefilter")
+# Git reads repository format extensions from the common config itself.
+extension_file = SCRATCH / "included-extension"
+git("config", "--file", str(extension_file), "extensions.partialClone", "fixture")
+git("config", "include.path", str(extension_file))
+assert_partial(False)
+git("config", "--unset", "include.path")
+
 # A promisor with missing local evidence must fail without launching a fetch.
 # Its URL is a nonexistent local path, so even a regression cannot go remote.
 git("config", "remote.fixture.promisor", "true")
