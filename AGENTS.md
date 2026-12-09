@@ -24,6 +24,14 @@
   `docs/user-guide.md`, `docs/developer-guide.md`, and `man/git-hotspots.1`
   together.
 
+## Release decisions
+
+- Select the commit that completes the shipped changes. Later validation-only
+  commits do not qualify just because they are at the branch tip.
+- Include the changelog entry with the shipped change and use `Unreleased`
+  until a version is agreed. Follow the [release runbook](docs/release-workflow.md#choosing-a-release-commit)
+  for commit selection, approval and exact-tag validation.
+
 ## Local project memory
 
 - In checkouts explicitly opted in to local project memory, use
