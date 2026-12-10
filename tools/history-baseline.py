@@ -22,7 +22,7 @@ def git(repo, env, *args):
 def config_values(repo, env, *args):
     result = subprocess.run(["git", "-C", str(repo), "config", "--null", *args],
                             env=env, capture_output=True, check=False)
-    if result.returncode == 1:
+    if result.returncode == 1 and not result.stdout and not result.stderr:
         return []
     result.check_returncode()
     return result.stdout.split(b"\0")[:-1]
@@ -33,11 +33,21 @@ def check_input(repo, pin, env):
         raise ValueError("input HEAD changed or does not match its pin")
     if git(repo, env, "rev-parse", "--is-shallow-repository").strip() != b"false":
         raise ValueError("input must have complete history")
-    if config_values(repo, env, "--local", "--get", "extensions.partialclone"):
-        raise ValueError("input must not be a partial clone")
-    keys = config_values(repo, env, "--name-only", "--get-regexp", r"^remote\..*\.(promisor|partialclonefilter)$")
-    for key in set(keys):
-        if key.endswith(b".partialclonefilter") or b"true" in config_values(repo, env, "--bool", "--get-all", key):
+    records = config_values(repo, env, "--get-regexp", r"^(extensions\.partialclone|remote\..*\.(promisor|partialclonefilter))$")
+    keys = [record.partition(b"\n")[0] for record in records]
+    if any(key.endswith(b".promisor") for key in keys):
+        values = config_values(repo, env, "--type=bool", "--get-regexp", r"^remote\..*\.promisor$")
+        if any(not entry.startswith(b"remote./") and entry.endswith(b"\ntrue") for entry in values):
+            raise ValueError("input must not be a partial clone")
+    for record in records:
+        key, separator, _ = record.partition(b"\n")
+        if key.endswith(b".partialclonefilter") and not key.startswith(b"remote./"):
+            if not separator:
+                raise ValueError("invalid partial clone filter")
+            raise ValueError("input must not be a partial clone")
+    if b"extensions.partialclone" in keys:
+        local = config_values(repo, env, "--local", "--no-includes", "--get", "extensions.partialclone")
+        if local and not local[0].startswith(b"/"):
             raise ValueError("input must not be a partial clone")
     if git(repo, env, "status", "--porcelain=v1", "--untracked-files=all"):
         raise ValueError("input worktree or index is not clean")
@@ -112,9 +122,10 @@ def main():
                "LC_ALL": "C", "GIT_OPTIONAL_LOCKS": "0", "GIT_CONFIG_NOSYSTEM": "1",
                "GIT_CONFIG_GLOBAL": "/dev/null", "GIT_NO_LAZY_FETCH": "1",
                "GIT_ALLOW_PROTOCOL": "file", "GIT_NO_REPLACE_OBJECTS": "1",
-               "GIT_CONFIG_COUNT": "2", "GIT_CONFIG_KEY_0": "core.hooksPath",
+               "GIT_CONFIG_COUNT": "3", "GIT_CONFIG_KEY_0": "core.hooksPath",
                "GIT_CONFIG_VALUE_0": "/dev/null", "GIT_CONFIG_KEY_1": "gc.auto",
-               "GIT_CONFIG_VALUE_1": "0"}
+               "GIT_CONFIG_VALUE_1": "0", "GIT_CONFIG_KEY_2": "core.fsmonitor",
+               "GIT_CONFIG_VALUE_2": "false"}
         check_input(repo, args.pin, env)
         count = int(git(repo, env, "rev-list", "--count", args.pin, "--"))
         report, report_digest, report_stats = run_workload(exe, repo, args.pin, env, ["--limit", "10"], args.samples)

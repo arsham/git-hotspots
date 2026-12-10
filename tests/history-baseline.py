@@ -30,6 +30,15 @@ def main():
             return result
 
         config = ["git", "-C", str(repo), "config", "--local"]
+        callback = scratch / "fsmonitor"
+        marker = scratch / "fsmonitor-called"
+        callback.write_text(f"#!/bin/sh\nprintf called > '{marker}'\n")
+        callback.chmod(0o700)
+        fixture_run([*config, "core.hooksPath", str(scratch)], check=True)
+        fixture_run([*config, "core.fsmonitor", str(callback)], check=True)
+        fixture_run(["git", "-C", str(repo), "status", "--porcelain"], check=True, capture_output=True)
+        assert marker.exists(), "fsmonitor callback control did not run"
+        marker.unlink()
         fixture_run([*config, "remote.origin.promisor", "false"], check=True)
         fixture_run([*config, "remote.backup.promisor", "yes"], check=True)
         fixture_run([*config, "--add", "remote.backup.promisor", "off"], check=True)
@@ -43,6 +52,33 @@ def main():
         fixture_run([*config, "extensions.partialClone", "origin"], check=True)
         assert b"partial clone" in run(success=False).stderr
         fixture_run([*config, "--unset", "extensions.partialClone"], check=True)
+        fixture_run([*config, "extensions.partialClone", ""], check=True)
+        assert b"partial clone" in run(success=False).stderr
+        fixture_run([*config, "--unset", "extensions.partialClone"], check=True)
+        config_path = repo / ".git/config"
+        original_config = config_path.read_text()
+        config_path.write_text(original_config + "\n[extensions]\npartialClone\n")
+        assert b"input or evidence check failed" in run(success=False).stderr
+        config_path.write_text(original_config)
+        included.write_text('[remote "/ignored"]\npromisor = true\npartialCloneFilter = blob:none\n'
+                            '[extensions]\npartialClone = origin\n')
+        fixture_run([*config, "extensions.partialClone", "/ignored"], check=True)
+        result = json.loads(run().stdout)
+        assert result["commits"] == 6
+        assert not marker.exists(), "configured fsmonitor callback ran"
+        fixture_run([*config, "remote./ignored.promisor", "invalid"], check=True)
+        assert b"input or evidence check failed" in run(success=False).stderr
+        fixture_run([*config, "--unset", "remote./ignored.promisor"], check=True)
+        fixture_run([*config, "remote.valid/name.promisor", "yes"], check=True)
+        assert b"partial clone" in run(success=False).stderr
+        fixture_run([*config, "--unset", "remote.valid/name.promisor"], check=True)
+        fixture_run([*config, "remote.valid/name.partialCloneFilter", "blob:none"], check=True)
+        assert b"partial clone" in run(success=False).stderr
+        fixture_run([*config, "--unset", "remote.valid/name.partialCloneFilter"], check=True)
+        included.write_text('[remote "valid"]\npartialCloneFilter\n')
+        assert b"invalid partial clone filter" in run(success=False).stderr
+        fixture_run([*config, "--unset", "extensions.partialClone"], check=True)
+        included.write_text('[extensions]\npartialClone = origin\n')
 
         result = json.loads(run("--write-oracle", str(oracle)).stdout)
         assert result["commits"] == 6 and result["subsequent_samples"] == 7
