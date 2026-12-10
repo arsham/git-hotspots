@@ -1,4 +1,4 @@
-"""Compare repeated uncached report and inspection runs without retaining reports."""
+"""Compare uncached runs on trusted, clean disposable inputs; not a sandbox."""
 import argparse
 import hashlib
 import json
@@ -49,7 +49,13 @@ def check_input(repo, pin, env):
         local = config_values(repo, env, "--local", "--no-includes", "--get", "extensions.partialclone")
         if local and not local[0].startswith(b"/"):
             raise ValueError("input must not be a partial clone")
-    if git(repo, env, "status", "--porcelain=v1", "--untracked-files=all"):
+    if config_values(repo, env, "--name-only", "--get-regexp", r"^filter\..*\.(clean|process)$"):
+        raise ValueError("input must not configure clean or process filters")
+    index = git(repo, env, "ls-files", "--stage", "-z")
+    tree = git(repo, env, "ls-tree", "-r", "-z", pin)
+    if any(entry.startswith(b"160000 ") for entry in (index + tree).split(b"\0")):
+        raise ValueError("input must not contain submodules")
+    if git(repo, env, "status", "--porcelain=v1", "--untracked-files=all", "--ignore-submodules=all"):
         raise ValueError("input worktree or index is not clean")
     if git(repo, env, "ls-tree", pin, "--", ".config/git-hotspots.json"):
         raise ValueError("input has pinned project settings")

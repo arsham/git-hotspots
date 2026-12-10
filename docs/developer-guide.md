@@ -335,9 +335,13 @@ The oracle contains a commit ID and output digests: keep it in private scratch,
 never publish it. A changed input or report fails the comparison. Do not use
 `--since` as a substitute for a pin.
 
-Use an isolated ReleaseFast build and clean disposable clones, not a live source
-worktree. The following is an optional small public fixture exercise, not a
-large-history performance proxy:
+Use an isolated ReleaseFast build, trusted local Git and clean disposable clones,
+not a live source worktree. Inputs must not configure Git clean or process
+filters, including through config includes, and must not contain submodules in
+the pinned tree or index. The preflight rejects these before checking status;
+it is not a general sandbox for untrusted repositories or concurrent changes.
+The following is an optional small public fixture exercise, not a large-history
+performance proxy:
 
 ```sh
 zig build -Doptimize=ReleaseFast

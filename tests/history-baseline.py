@@ -80,6 +80,29 @@ def main():
         fixture_run([*config, "--unset", "extensions.partialClone"], check=True)
         included.write_text('[extensions]\npartialClone = origin\n')
 
+        filter_marker = scratch / "filter-called"
+        filter_script = scratch / "clean-filter"
+        filter_script.write_text(f"#!/bin/sh\nprintf called > '{filter_marker}'\ncat\n")
+        filter_script.chmod(0o700)
+        (repo / ".git/info").mkdir(exist_ok=True)
+        (repo / ".git/info/attributes").write_text("b/work.txt filter=Odd.Name\n")
+        fixture_run([*config, "filter.Odd.Name.clean", str(filter_script)], check=True)
+        work_file = repo / "b/work.txt"
+        original_work = work_file.read_bytes()
+        work_file.write_bytes(b"X" + original_work[1:])
+        fixture_run(["git", "-C", str(repo), "-c", "core.fsmonitor=false", "status", "--porcelain"],
+                    check=True, capture_output=True)
+        assert filter_marker.exists(), "clean filter control did not run"
+        filter_marker.unlink()
+        assert b"clean or process filters" in run(success=False).stderr
+        assert not filter_marker.exists(), "baseline invoked configured clean filter"
+        fixture_run([*config, "--unset", "filter.Odd.Name.clean"], check=True)
+        included.write_text(f'[filter "Odd.Name"]\nprocess = {filter_script}\n')
+        assert b"clean or process filters" in run(success=False).stderr
+        assert not filter_marker.exists(), "baseline invoked configured process filter"
+        work_file.write_bytes(original_work)
+        included.write_text('[extensions]\npartialClone = origin\n')
+
         result = json.loads(run("--write-oracle", str(oracle)).stdout)
         assert result["commits"] == 6 and result["subsequent_samples"] == 7
         assert oracle.stat().st_mode & 0o777 == 0o600
@@ -111,6 +134,12 @@ def main():
         pin = byte_git("rev-parse", "HEAD").strip().decode()
         result = json.loads(run(target=byte_repo, pin=pin).stdout)
         assert result["report_returned_files"] == 1 and result["commits"] == 1
+        byte_git("update-index", "--add", "--cacheinfo", f"160000,{pin},nested")
+        assert b"submodules" in run(target=byte_repo, pin=pin, success=False).stderr
+        byte_git("-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "commit", "-qm", "gitlink")
+        pin = byte_git("rev-parse", "HEAD").strip().decode()
+        byte_git("update-index", "--force-remove", "nested")
+        assert b"submodules" in run(target=byte_repo, pin=pin, success=False).stderr
     print("history baseline fixture checks passed")
 
 
