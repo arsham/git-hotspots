@@ -1,4 +1,4 @@
-"""Compare repeated uncached report and inspection runs without retaining reports."""
+"""Compare uncached runs on trusted, clean disposable inputs; not a sandbox."""
 import argparse
 import hashlib
 import json
@@ -19,19 +19,43 @@ def git(repo, env, *args):
     ).stdout
 
 
+def config_values(repo, env, *args):
+    result = subprocess.run(["git", "-C", str(repo), "config", "--null", *args],
+                            env=env, capture_output=True, check=False)
+    if result.returncode == 1 and not result.stdout and not result.stderr:
+        return []
+    result.check_returncode()
+    return result.stdout.split(b"\0")[:-1]
+
+
 def check_input(repo, pin, env):
     if git(repo, env, "rev-parse", "HEAD").strip().decode() != pin:
         raise ValueError("input HEAD changed or does not match its pin")
     if git(repo, env, "rev-parse", "--is-shallow-repository").strip() != b"false":
         raise ValueError("input must have complete history")
-    config = subprocess.run(
-        ["git", "-C", str(repo), "config", "--local", "--get-regexp",
-         r"^(extensions\.partialclone|remote\..*\.promisor)$"],
-        env=env, capture_output=True, check=False,
-    )
-    if config.returncode not in (0, 1) or config.stdout:
-        raise ValueError("input must not be a partial clone")
-    if git(repo, env, "status", "--porcelain=v1", "--untracked-files=all"):
+    records = config_values(repo, env, "--get-regexp", r"^(extensions\.partialclone|remote\..*\.(promisor|partialclonefilter))$")
+    keys = [record.partition(b"\n")[0] for record in records]
+    if any(key.endswith(b".promisor") for key in keys):
+        values = config_values(repo, env, "--type=bool", "--get-regexp", r"^remote\..*\.promisor$")
+        if any(not entry.startswith(b"remote./") and entry.endswith(b"\ntrue") for entry in values):
+            raise ValueError("input must not be a partial clone")
+    for record in records:
+        key, separator, _ = record.partition(b"\n")
+        if key.endswith(b".partialclonefilter") and not key.startswith(b"remote./"):
+            if not separator:
+                raise ValueError("invalid partial clone filter")
+            raise ValueError("input must not be a partial clone")
+    if b"extensions.partialclone" in keys:
+        local = config_values(repo, env, "--local", "--no-includes", "--get", "extensions.partialclone")
+        if local and not local[0].startswith(b"/"):
+            raise ValueError("input must not be a partial clone")
+    if config_values(repo, env, "--name-only", "--get-regexp", r"^filter\..*\.(clean|process)$"):
+        raise ValueError("input must not configure clean or process filters")
+    index = git(repo, env, "ls-files", "--stage", "-z")
+    tree = git(repo, env, "ls-tree", "-r", "-z", pin)
+    if any(entry.startswith(b"160000 ") for entry in (index + tree).split(b"\0")):
+        raise ValueError("input must not contain submodules")
+    if git(repo, env, "status", "--porcelain=v1", "--untracked-files=all", "--ignore-submodules=all"):
         raise ValueError("input worktree or index is not clean")
     if git(repo, env, "ls-tree", pin, "--", ".config/git-hotspots.json"):
         raise ValueError("input has pinned project settings")
@@ -104,18 +128,23 @@ def main():
                "LC_ALL": "C", "GIT_OPTIONAL_LOCKS": "0", "GIT_CONFIG_NOSYSTEM": "1",
                "GIT_CONFIG_GLOBAL": "/dev/null", "GIT_NO_LAZY_FETCH": "1",
                "GIT_ALLOW_PROTOCOL": "file", "GIT_NO_REPLACE_OBJECTS": "1",
-               "GIT_CONFIG_COUNT": "2", "GIT_CONFIG_KEY_0": "core.hooksPath",
+               "GIT_CONFIG_COUNT": "3", "GIT_CONFIG_KEY_0": "core.hooksPath",
                "GIT_CONFIG_VALUE_0": "/dev/null", "GIT_CONFIG_KEY_1": "gc.auto",
-               "GIT_CONFIG_VALUE_1": "0"}
+               "GIT_CONFIG_VALUE_1": "0", "GIT_CONFIG_KEY_2": "core.fsmonitor",
+               "GIT_CONFIG_VALUE_2": "false"}
         check_input(repo, args.pin, env)
         count = int(git(repo, env, "rev-list", "--count", args.pin, "--"))
         report, report_digest, report_stats = run_workload(exe, repo, args.pin, env, ["--limit", "10"], args.samples)
         if not report["results"]:
             raise ValueError("report has no inspectable result")
         path = report["results"][0]["path"]
-        inspect, inspect_digest, inspect_stats = run_workload(exe, repo, args.pin, env, ["--inspect", path], args.samples)
+        raw_path = path.encode("utf-8") if isinstance(path, str) else bytes(path)
+        inspect_args = ["--inspect", raw_path.replace(b"\t", rb"\t")]
+        inspect, inspect_digest, inspect_stats = run_workload(exe, repo, args.pin, env, inspect_args, args.samples)
         if not inspect["results"]:
             raise ValueError("inspection has no result")
+        if inspect["results"][0]["path"] != path:
+            raise ValueError("inspection did not return the ranked path")
         check_input(repo, args.pin, env)
         evidence = {"pin": args.pin, "report": report_digest, "inspect": inspect_digest}
         if args.check_oracle and json.loads(args.check_oracle.read_text()) != evidence:
