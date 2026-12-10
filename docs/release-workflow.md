@@ -7,6 +7,20 @@ if the commit, validation evidence, assets, or approval changes. Do not alter
 another operator's dirty work to make a checkout clean. Release wording and
 announcements are deferred for separate review and approval.
 
+## Choosing a release commit
+
+Compare the candidate with the previous release. Choose the commit that
+completes the changes users will receive, such as a runtime fix, a CPU target
+change, a corrected offline schema or man page, or a packaging fix that changes
+what gets installed. If later commits only update tests, CI validation or
+maintainer notes, validate the selected commit at its exact SHA. Leave the
+existing release in place when there is no shipped change to release.
+
+Include the changelog entry with the shipped change. If the version has been
+agreed, use its heading in that commit or PR. Otherwise keep `Unreleased`.
+A changelog-only edit at the branch tip is not grounds for a release tag.
+The approval and exact-tag validation gates below apply to the selected SHA.
+
 ## Current automation and boundaries
 
 The workspace's `.github/workflows/ci.yml` runs `zig build validate-all` on
